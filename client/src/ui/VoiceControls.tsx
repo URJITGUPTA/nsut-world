@@ -116,6 +116,11 @@ export function VoiceControls({ net }: { net: NetClient }) {
           </button>
         )}
       </div>
+      {enabled && (
+        <button className="underline" onClick={() => void voice.current?.testSound().catch(() => setError('Audio is blocked. Check your browser sound settings.'))}>
+          Test sound
+        </button>
+      )}
       {enabled && !peers.length && <p>No voice-enabled players nearby.</p>}
       {enabled && peers.length > 0 && (
         <button className="underline" aria-expanded={muteListOpen} onClick={() => setMuteListOpen(!muteListOpen)}>

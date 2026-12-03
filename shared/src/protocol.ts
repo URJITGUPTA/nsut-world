@@ -165,7 +165,7 @@ export interface VoicePeer {
 
 export interface ServerToClient {
   voicePeers: (peers: VoicePeer[]) => void;
-  voiceFrame: (sender: string, pcm: ArrayBuffer) => void;
+  voiceFrame: (sender: string, pcm: ArrayBuffer | string) => void;
   snapshot: (s: Snapshot) => void;
   roster: (r: { add?: PlayerInfo[]; remove?: string[] }) => void;
   correct: (p: { x: number; y: number; area: string }) => void;
@@ -182,8 +182,8 @@ export interface ServerToClient {
 }
 
 export interface ClientToServer {
-  voiceEnable: (enabled: boolean) => void;
-  voiceFrame: (pcm: ArrayBuffer) => void;
+  voiceEnable: (enabled: boolean, format?: 'base64') => void;
+  voiceFrame: (pcm: ArrayBuffer | string) => void;
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;
   move: (m: MoveMsg) => void;
   door: (doorId: string, ack: (res: DoorResponse) => void) => void;

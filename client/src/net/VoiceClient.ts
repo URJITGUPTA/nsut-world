@@ -11,12 +11,15 @@ export class VoiceClient {
   private context?: AudioContext;
   private stream?: MediaStream;
   private capture?: AudioWorkletNode;
+  private micSource?: MediaStreamAudioSourceNode;
+  private silentOutput?: GainNode;
   private peers = new Set<string>();
   private muted = new Set<string>();
   private playback = new Map<string, Playback>();
   private disposed = false;
   private talking = false;
   private generation = 0;
+  private queuedFrames = 0;
 
   constructor(private net: NetClient, private onPeers: (peers: VoicePeer[]) => void) {
     net.socket.on('voicePeers', this.receivePeers);
@@ -43,19 +46,57 @@ export class VoiceClient {
       this.stream = stream;
       const capture = new AudioWorkletNode(context, 'nsut-voice', {
         numberOfInputs: 1,
-        numberOfOutputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
         processorOptions: { rate: VOICE_SAMPLE_RATE, samples: VOICE_FRAME_SAMPLES },
       });
       this.capture = capture;
-      context.createMediaStreamSource(stream).connect(capture);
+      // Keep the worklet in the browser's active render graph. The mic
+      // monitor is silent, so nobody hears an echo of their own voice.
+      this.micSource = context.createMediaStreamSource(stream);
+      this.silentOutput = context.createGain();
+      this.silentOutput.gain.value = 0;
+      this.micSource.connect(capture).connect(this.silentOutput).connect(context.destination);
       capture.port.onmessage = ({ data }) => {
-        if (this.talking && data.generation === this.generation) this.net.socket.volatile.emit('voiceFrame', data.pcm);
+        if (this.talking && data.generation === this.generation) this.sendFrame(data.pcm);
       };
-      this.net.socket.emit('voiceEnable', true);
+      this.net.socket.emit('voiceEnable', true, 'base64');
     } catch (error) {
       this.dispose();
       throw error;
     }
+  }
+
+  private sendFrame(pcm: ArrayBuffer) {
+    const socket = this.net.socket;
+    if (!socket.connected) return;
+    const engine = socket.io.engine;
+    if (engine.transport.name !== 'polling') {
+      socket.volatile.emit('voiceFrame', pcm);
+    } else if (this.queuedFrames < 6) {
+      if (!this.queuedFrames) engine.once('flush', () => { this.queuedFrames = 0; });
+      this.queuedFrames++;
+      // Encode each frame as one packet so its header and audio cannot
+      // be split between separate HTTP requests.
+      socket.emit('voiceFrame', btoa(String.fromCharCode(...new Uint8Array(pcm))));
+    }
+  }
+
+  async testSound() {
+    const context = this.context;
+    if (!context) return;
+    await context.resume();
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const start = context.currentTime;
+    tone.frequency.value = 660;
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(0.14, start + 0.025);
+    volume.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+    tone.connect(volume).connect(context.destination);
+    tone.onended = () => { tone.disconnect(); volume.disconnect(); };
+    tone.start(start);
+    tone.stop(start + 0.25);
   }
 
   setTalking(value: boolean) {
@@ -87,12 +128,29 @@ export class VoiceClient {
     }
   }
 
-  private receiveFrame = (id: string, pcm: ArrayBuffer) => {
+  private receiveFrame = (id: string, pcm: ArrayBuffer | Blob | string) => {
+    if (pcm instanceof Blob) {
+      if (pcm.size === VOICE_FRAME_SAMPLES * 2) void pcm.arrayBuffer().then((data) => this.receiveFrame(id, data)).catch(() => {});
+      return;
+    }
     const context = this.context;
-    if (!context || context.state !== 'running' || !this.peers.has(id) || this.muted.has(id)) return;
+    if (this.disposed || !context || !this.peers.has(id) || this.muted.has(id)) return;
+    if (context.state !== 'running') {
+      void context.resume().catch(() => {});
+      return;
+    }
+    if (typeof pcm === 'string') {
+      try {
+        pcm = Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0)).buffer;
+      } catch {
+        return;
+      }
+    }
     if (!(pcm instanceof ArrayBuffer) || pcm.byteLength !== VOICE_FRAME_SAMPLES * 2) return;
     const player = this.playback.get(id) ?? { next: 0, sources: new Set<AudioBufferSourceNode>() };
-    if (player.next > context.currentTime + 0.15) return;
+    const polling = this.net.socket.io.engine.transport.name === 'polling';
+    const lead = polling ? 0.12 : 0.04;
+    if (player.next > context.currentTime + lead + 0.24) return;
     this.playback.set(id, player);
     const audio = context.createBuffer(1, VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE);
     const data = audio.getChannelData(0);
@@ -105,7 +163,7 @@ export class VoiceClient {
     const source = context.createBufferSource();
     source.buffer = audio;
     source.connect(context.destination);
-    const start = player.next > context.currentTime ? player.next : context.currentTime + 0.04;
+    const start = player.next > context.currentTime ? player.next : context.currentTime + lead;
     player.next = start + audio.duration;
     player.sources.add(source);
     source.onended = () => {
@@ -132,6 +190,9 @@ export class VoiceClient {
     this.setTalking(false);
     for (const id of this.playback.keys()) this.stopPlayback(id);
     this.stream?.getTracks().forEach((track) => track.stop());
+    this.micSource?.disconnect();
+    this.capture?.disconnect();
+    this.silentOutput?.disconnect();
     this.capture?.port.close();
     if (this.context) void this.context.close().catch(() => {});
     this.net.socket.off('voicePeers', this.receivePeers);

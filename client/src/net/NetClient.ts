@@ -19,7 +19,7 @@ export class NetClient {
 
   constructor() {
     const url = import.meta.env.VITE_SERVER_URL || undefined;
-    this.socket = io(url, { autoConnect: false, transports: ['websocket', 'polling'], reconnectionDelay: 600, reconnectionDelayMax: 4000 });
+    this.socket = io(url, { autoConnect: false, transports: ['polling', 'websocket'], reconnectionDelay: 600, reconnectionDelayMax: 4000 });
     this.socket.on('connect', () => this.join());
     this.socket.on('disconnect', (reason) => {
       if (reason === 'io client disconnect') return;

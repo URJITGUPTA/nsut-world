@@ -58,6 +58,8 @@ import { RateLimiter } from './rate';
 
 type IO = Server<ClientToServer, ServerToClient>;
 type Sock = Socket<ClientToServer, ServerToClient>;
+const queuedVoiceFrames = new WeakMap<Sock, number>();
+const MAX_QUEUED_VOICE_FRAMES = 6;
 
 export interface ServerPlayer extends PlayerState {
   name: string;
@@ -72,6 +74,7 @@ export interface ServerPlayer extends PlayerState {
   disconnectedAt: number | null;
   userId: string | null;
   voiceEnabled?: boolean;
+  voiceFormat?: 'base64';
   voicePeerKey?: string;
   /** Computer-controlled campus character. */
   npc: boolean;
@@ -671,7 +674,19 @@ export class Instance {
 
   relayVoice(p: ServerPlayer, pcm: ArrayBuffer) {
     if (!p.voiceEnabled) return;
-    for (const q of this.voicePeers(p)) this.io.to(q.socketId!).volatile.emit('voiceFrame', p.id, pcm);
+    let encoded: string | undefined;
+    for (const peer of this.voicePeers(p)) {
+      const socket = this.io.sockets.sockets.get(peer.socketId!);
+      if (!socket) continue;
+      const payload = peer.voiceFormat === 'base64' ? (encoded ??= Buffer.from(pcm).toString('base64')) : pcm;
+      // An HTTP poll can deliver several frames together. Let the next
+      // transport flush carry a small burst without buffering stale speech.
+      const queued = queuedVoiceFrames.get(socket) ?? 0;
+      if (queued >= MAX_QUEUED_VOICE_FRAMES) continue;
+      if (!queued) socket.conn.once('flush', () => queuedVoiceFrames.delete(socket));
+      queuedVoiceFrames.set(socket, queued + 1);
+      socket.emit('voiceFrame', p.id, payload);
+    }
   }
 
   private updateVoicePeers() {
