@@ -64,7 +64,13 @@ const http = createServer((req, res) => {
     res.writeHead(403).end();
     return;
   }
-  if (!existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html');
+  if (!existsSync(file) || statSync(file).isDirectory()) {
+    if (url.pathname.startsWith('/assets/')) {
+      res.writeHead(404).end();
+      return;
+    }
+    file = join(DIST, 'index.html');
+  }
   res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
   createReadStream(file).pipe(res);
 });
