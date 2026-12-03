@@ -33,6 +33,7 @@ export interface PlayerState {
   seat: string | null;
   /** Vehicle id when riding / driving. */
   vehicle: string | null;
+  passengerSeat?: number;
   /** Item currently held/consumed (shown as an icon). */
   held: ItemIcon | null;
 }
@@ -44,6 +45,8 @@ export interface VehicleState {
   x: number;
   y: number;
   rider: string | null;
+  passengers?: (string | null)[];
+  moving?: boolean;
   dir: Dir;
 }
 
@@ -137,6 +140,7 @@ export interface InteractResponse {
   ok: boolean;
   error?: string;
   message?: string;
+  passengerSeat?: number;
   x?: number;
   y?: number;
   dir?: Dir;
@@ -150,7 +154,18 @@ export interface ChatMsg {
   kind: 'chat' | 'system' | 'action';
 }
 
+export const VOICE_SAMPLE_RATE = 8000;
+export const VOICE_FRAME_SAMPLES = 320;
+export const VOICE_RANGE_TILES = 7;
+
+export interface VoicePeer {
+  id: string;
+  name: string;
+}
+
 export interface ServerToClient {
+  voicePeers: (peers: VoicePeer[]) => void;
+  voiceFrame: (sender: string, pcm: ArrayBuffer) => void;
   snapshot: (s: Snapshot) => void;
   roster: (r: { add?: PlayerInfo[]; remove?: string[] }) => void;
   correct: (p: { x: number; y: number; area: string }) => void;
@@ -167,6 +182,8 @@ export interface ServerToClient {
 }
 
 export interface ClientToServer {
+  voiceEnable: (enabled: boolean) => void;
+  voiceFrame: (pcm: ArrayBuffer) => void;
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;
   move: (m: MoveMsg) => void;
   door: (doorId: string, ack: (res: DoorResponse) => void) => void;

@@ -1,14 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type Phaser from 'phaser';
 import { createGame } from '../game/createGame';
 import { AudioManager } from '../game/systems/Audio';
 import { NetClient } from '../net/NetClient';
 import { store, useStore } from '../state/store';
 import { HUD } from './HUD';
+import { VoiceControls } from './VoiceControls';
 
 let audioSingleton: AudioManager | null = null;
 
 export function GameView() {
+  const [network, setNetwork] = useState<NetClient | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const conn = useStore((s) => s.connection);
   const err = useStore((s) => s.connError);
@@ -16,6 +18,7 @@ export function GameView() {
   useEffect(() => {
     if (!host.current) return;
     const net = new NetClient();
+    setNetwork(net);
     audioSingleton ??= new AudioManager();
     const audio = audioSingleton;
     audio.start();
@@ -37,6 +40,7 @@ export function GameView() {
     <div className="relative h-full w-full select-none overflow-hidden">
       <div ref={host} className="absolute inset-0" />
       {conn === 'connected' && <HUD />}
+      {conn === 'connected' && network && <VoiceControls net={network} />}
       {(conn === 'connecting' || conn === 'reconnecting') && (
         <div className="absolute inset-0 z-40 grid place-items-center bg-ink-900/70">
           <div className="px-panel-dark px-6 py-4 font-display text-sm tracking-wider">{conn === 'connecting' ? 'Walking through the main gate…' : 'Connection lost — reconnecting…'}</div>

@@ -10,6 +10,7 @@ export interface BusEvents {
   profile: void;
   setWorld: { hour?: number; weather?: string };
   settings: void;
+  voiceActivity: string;
   leave: void;
 }
 

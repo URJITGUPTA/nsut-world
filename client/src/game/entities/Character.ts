@@ -39,6 +39,9 @@ export class Character {
   private heldImg: Phaser.GameObjects.Image | null = null;
   private vehicleImg: Phaser.GameObjects.Image | null = null;
   private labelY = -27;
+  private voiceBadge?: Phaser.GameObjects.Text;
+  private voiceUntil = 0;
+  private passenger?: { kind: VehicleKind; seat: number };
   private texKey = '';
   dir: Dir = 'down';
   moving = false;
@@ -102,12 +105,13 @@ export class Character {
     this.label.setVisible(v && !this.species);
   }
 
-  setState(dir: Dir, moving: boolean, sitting: boolean, vehicle: { kind: VehicleKind; style: string } | null) {
+  setState(dir: Dir, moving: boolean, sitting: boolean, vehicle: { kind: VehicleKind; style: string } | null, passenger?: { kind: VehicleKind; seat: number }) {
     const vChanged = vehicle?.kind !== this.vehicle?.kind || vehicle?.style !== this.vehicle?.style;
-    const changed = dir !== this.dir || moving !== this.moving || sitting !== this.sitting || vChanged;
+    const changed = dir !== this.dir || moving !== this.moving || sitting !== this.sitting || passenger?.kind !== this.passenger?.kind || passenger?.seat !== this.passenger?.seat || vChanged;
     this.dir = dir;
     this.moving = moving;
     this.sitting = sitting;
+    this.passenger = passenger;
     this.vehicle = vehicle ? { ...vehicle } : null;
     if (changed) this.applyAnim(false);
   }
@@ -149,9 +153,9 @@ export class Character {
     if (!v) {
       this.vehicleImg?.destroy();
       this.vehicleImg = null;
-      this.sprite.setVisible(true).setY(0);
-      this.shadow.setVisible(true);
-      this.labelY = -27;
+      this.sprite.setVisible(this.passenger?.kind !== 'car').setY(this.passenger?.kind === 'scooter' ? -6 : 0);
+      this.shadow.setVisible(!this.passenger);
+      this.labelY = this.passenger?.kind === 'car' ? -62 - this.passenger.seat * 11 : -27;
       this.label.setY(this.labelY);
       return;
     }
@@ -218,11 +222,20 @@ export class Character {
     this.y = y;
   }
 
+  speaking() {
+    this.voiceUntil = this.scene.time.now + 240;
+    if (!this.voiceBadge) {
+      this.voiceBadge = this.scene.add.text(0, 0, 'MIC', { ...NAME_STYLE, color: '#84ffcf' }).setOrigin(0.5, 1);
+      this.root.add(this.voiceBadge);
+    }
+  }
+
   /** Push position/depth to display objects. */
   sync() {
     this.root.setPosition(Math.round(this.x), Math.round(this.y));
-    this.root.setDepth(this.y + (this.sitting ? this.seatDepthBoost : 0));
+    this.root.setDepth(this.y + (this.passenger ? 10 : this.sitting ? this.seatDepthBoost : 0));
     if (this.heldImg) this.heldImg.setX(this.dir === 'left' ? -8 : 8).setVisible(this.dir !== 'up');
+    this.voiceBadge?.setY(this.labelY - 12).setVisible(this.scene.time.now < this.voiceUntil);
     if (this.bubble) this.bubble.y = this.vehicle ? this.labelY - 9 : this.sitting ? -32 : -36;
   }
 

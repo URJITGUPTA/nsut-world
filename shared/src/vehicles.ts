@@ -25,6 +25,13 @@ export const VEHICLES: Record<VehicleKind, VehicleDef> = {
   car: { name: 'car', speed: 220, accel: 2.6, roadOnly: true, blocksWhenParked: true, enclosed: true },
 };
 
+export const PASSENGER_CAPACITY: Record<VehicleKind, number> = { cycle: 0, scooter: 1, car: 2 };
+
+export function passengerOffset(kind: VehicleKind, dir: Dir, seat: number) {
+  if (kind === 'car') return { x: seat === 0 ? -13 : 13, y: 0 };
+  return { x: dir === 'left' ? 9 : dir === 'right' ? -9 : 0, y: dir === 'up' ? 7 : dir === 'down' ? -7 : 0 };
+}
+
 /** Collision box (centred on x, bottom on y) for a vehicle facing `dir`. */
 export function vehicleBox(kind: VehicleKind, dir: Dir) {
   if (kind !== 'car') return { w: FEET_W, h: FEET_H };

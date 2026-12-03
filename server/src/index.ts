@@ -13,6 +13,7 @@ import {
   SNAPSHOT_HZ,
   BALL_HZ,
   WEATHERS,
+  VOICE_FRAME_SAMPLES,
   formatHour,
   getArea,
   nearestFree,
@@ -184,6 +185,20 @@ io.on('connection', (socket) => {
       event: inst.event,
       online: inst.activeCount,
     });
+  });
+
+  const voicePackets = new RateLimiter(5, 28);
+  const voiceToggles = new RateLimiter(4, 2);
+  socket.on('voiceEnable', (enabled) => {
+    if (!ctx || ctx.player.socketId !== socket.id || typeof enabled !== 'boolean') return;
+    if (enabled && !voiceToggles.take()) return;
+    ctx.player.voiceEnabled = enabled;
+    ctx.player.voicePeerKey = undefined;
+  });
+  socket.on('voiceFrame', (pcm) => {
+    if (!ctx || ctx.player.socketId !== socket.id || !voicePackets.take()) return;
+    if (!Buffer.isBuffer(pcm) || pcm.length !== VOICE_FRAME_SAMPLES * 2) return;
+    ctx.inst.relayVoice(ctx.player, pcm);
   });
 
   socket.on('move', (m) => {

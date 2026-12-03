@@ -1,0 +1,141 @@
+import { VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE, type VoicePeer } from '@nsut/shared';
+import { bus } from '../state/bus';
+import type { NetClient } from './NetClient';
+
+interface Playback {
+  next: number;
+  sources: Set<AudioBufferSourceNode>;
+}
+
+export class VoiceClient {
+  private context?: AudioContext;
+  private stream?: MediaStream;
+  private capture?: AudioWorkletNode;
+  private peers = new Set<string>();
+  private muted = new Set<string>();
+  private playback = new Map<string, Playback>();
+  private disposed = false;
+  private talking = false;
+  private generation = 0;
+
+  constructor(private net: NetClient, private onPeers: (peers: VoicePeer[]) => void) {
+    net.socket.on('voicePeers', this.receivePeers);
+    net.socket.on('voiceFrame', this.receiveFrame);
+  }
+
+  async enable() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) throw new Error('Voice needs microphone access on a secure page.');
+    const context = new AudioContext();
+    this.context = context;
+    try {
+      await context.resume();
+      if (!context.audioWorklet) throw new Error('This browser does not support in-game voice.');
+      await context.audioWorklet.addModule('/assets/voice-capture.js');
+      if (this.disposed) return;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      for (const track of stream.getTracks()) track.enabled = false;
+      if (this.disposed) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      this.stream = stream;
+      const capture = new AudioWorkletNode(context, 'nsut-voice', {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+        processorOptions: { rate: VOICE_SAMPLE_RATE, samples: VOICE_FRAME_SAMPLES },
+      });
+      this.capture = capture;
+      context.createMediaStreamSource(stream).connect(capture);
+      capture.port.onmessage = ({ data }) => {
+        if (this.talking && data.generation === this.generation) this.net.socket.volatile.emit('voiceFrame', data.pcm);
+      };
+      this.net.socket.emit('voiceEnable', true);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  setTalking(value: boolean) {
+    const talking = value && !this.disposed && !!this.capture && this.peers.size > 0;
+    if (talking === this.talking) return;
+    this.talking = talking;
+    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = talking;
+    this.capture?.port.postMessage(talking ? ++this.generation : 0);
+    if (talking) void this.context?.resume().catch(() => this.setTalking(false));
+  }
+
+  private receivePeers = (peers: VoicePeer[]) => {
+    this.peers = new Set(peers.map((peer) => peer.id));
+    this.clearOutOfRange();
+    this.onPeers(peers);
+  };
+
+  private clearOutOfRange() {
+    for (const id of this.playback.keys()) if (!this.peers.has(id)) this.stopPlayback(id);
+    if (!this.peers.size) this.setTalking(false);
+  }
+
+  setMuted(id: string, mute: boolean) {
+    if (mute) {
+      this.muted.add(id);
+      this.stopPlayback(id);
+    } else {
+      this.muted.delete(id);
+    }
+  }
+
+  private receiveFrame = (id: string, pcm: ArrayBuffer) => {
+    const context = this.context;
+    if (!context || context.state !== 'running' || !this.peers.has(id) || this.muted.has(id)) return;
+    if (!(pcm instanceof ArrayBuffer) || pcm.byteLength !== VOICE_FRAME_SAMPLES * 2) return;
+    const player = this.playback.get(id) ?? { next: 0, sources: new Set<AudioBufferSourceNode>() };
+    if (player.next > context.currentTime + 0.15) return;
+    this.playback.set(id, player);
+    const audio = context.createBuffer(1, VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE);
+    const data = audio.getChannelData(0);
+    const samples = new Int16Array(pcm);
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      data[i] = samples[i] / 32768;
+      peak = Math.max(peak, Math.abs(data[i]));
+    }
+    const source = context.createBufferSource();
+    source.buffer = audio;
+    source.connect(context.destination);
+    const start = player.next > context.currentTime ? player.next : context.currentTime + 0.04;
+    player.next = start + audio.duration;
+    player.sources.add(source);
+    source.onended = () => {
+      source.disconnect();
+      player.sources.delete(source);
+    };
+    source.start(start);
+    if (peak > 0.025) bus.emit('voiceActivity', id);
+  };
+
+  private stopPlayback(id: string) {
+    const player = this.playback.get(id);
+    if (!player) return;
+    for (const source of player.sources) {
+      source.stop();
+      source.disconnect();
+    }
+    this.playback.delete(id);
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.setTalking(false);
+    for (const id of this.playback.keys()) this.stopPlayback(id);
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.capture?.port.close();
+    if (this.context) void this.context.close().catch(() => {});
+    this.net.socket.off('voicePeers', this.receivePeers);
+    this.net.socket.off('voiceFrame', this.receiveFrame);
+    if (this.net.socket.connected) this.net.socket.emit('voiceEnable', false);
+  }
+}

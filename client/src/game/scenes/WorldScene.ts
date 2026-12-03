@@ -74,6 +74,7 @@ export class WorldScene extends Phaser.Scene {
   private lastSent = { x: 0, y: 0, dir: 'down' as Dir, moving: false };
   private sitting = false;
   private riding: string | null = null;
+  private passengerSeat?: number;
   private pendingVehicle = false;
   private transitioning = false;
   private stepTimer = 0;
@@ -169,6 +170,7 @@ export class WorldScene extends Phaser.Scene {
   private wireBus() {
     this.offs.push(
       bus.on('interact', () => this.tryInteract()),
+      bus.on('voiceActivity', (id) => this.remotes.get(id)?.char.speaking()),
       bus.on('emote', (e) => this.net.socket.emit('emote', e)),
       bus.on('chat', (text) => this.sendChat(text)),
       bus.on('order', ({ objectId, itemId }) => {
@@ -235,7 +237,7 @@ export class WorldScene extends Phaser.Scene {
       if (r.buf.length > 30) r.buf.shift();
     }
     // Keep our own vehicle where we predict it, take everything else from the server.
-    const mine = this.riding;
+    const mine = this.passengerSeat === undefined ? this.riding : null;
     this.vehicles = snap.vehicles.map((v) => (v.id === mine && this.me ? { ...v, x: this.me.x, y: this.me.y, dir: this.me.dir } : v));
     this.syncVehicles();
     if (snap.ball) {
@@ -255,7 +257,14 @@ export class WorldScene extends Phaser.Scene {
         this.me.setPosition(p.x, p.y);
       }
     }
-    if (p.vehicle !== this.riding && !this.pendingVehicle) {
+    if (this.pendingVehicle) return;
+    if (p.passengerSeat !== undefined) {
+      this.me.setPosition(p.x, p.y);
+      const ride = this.vehicleInfo(p.vehicle);
+      this.me.setState(p.dir, false, true, null, ride ? { kind: ride.kind, seat: p.passengerSeat } : undefined);
+    }
+    this.passengerSeat = p.passengerSeat;
+    if (p.vehicle !== this.riding) {
       // Server dismounted us (e.g. after a reconnect).
       this.riding = p.vehicle;
       this.vel = { x: 0, y: 0 };
@@ -346,6 +355,8 @@ export class WorldScene extends Phaser.Scene {
     this.me.showName(settings.showNames);
     this.sitting = false;
     this.riding = null;
+    this.passengerSeat = undefined;
+    this.pendingVehicle = false;
     this.me.setState(dir, false, false, null);
     this.me.sync();
     this.lastSent = { x, y, dir, moving: false };
@@ -401,7 +412,7 @@ export class WorldScene extends Phaser.Scene {
 
   private tryInteract() {
     const t = this.interactions.current;
-    if (!t || this.transitioning || !this.me) return;
+    if (!t || this.transitioning || this.pendingVehicle || !this.me) return;
     const s = this.net.socket;
     switch (t.kind) {
       case 'stand':
@@ -412,17 +423,20 @@ export class WorldScene extends Phaser.Scene {
         const mounting = t.kind === 'vehicle';
         const info = this.vehicleInfo(t.id);
         this.pendingVehicle = true;
-        s.emit('interact', { objectId: t.id }, (res) => {
+        s.timeout(6000).emit('interact', { objectId: t.id }, (err, res) => {
           this.pendingVehicle = false;
+          if (!this.me?.root.active) return;
+          if (err) return toast('The server did not respond.');
           if (!res.ok) return toast(res.error ?? 'Nope.');
           this.riding = mounting ? t.id : null;
+          this.passengerSeat = res.passengerSeat;
           this.vel = { x: 0, y: 0 };
           if (res.x !== undefined && res.y !== undefined) this.me!.setPosition(res.x, res.y);
-          this.me!.setState(res.dir ?? this.me!.dir, false, false, mounting ? info : null);
+          this.me!.setState(res.dir ?? this.me!.dir, false, res.passengerSeat !== undefined, mounting && res.passengerSeat === undefined ? info : null, res.passengerSeat !== undefined && info ? { kind: info.kind, seat: res.passengerSeat } : undefined);
           this.lastSent = { x: this.me!.x, y: this.me!.y, dir: this.me!.dir, moving: false };
           store.set({ riding: mounting });
           if (info?.kind === 'cycle') this.audio.bell();
-          else if (mounting) this.audio.ignition(info?.kind ?? 'car');
+          else if (mounting && res.passengerSeat === undefined) this.audio.ignition(info?.kind ?? 'car');
           else this.audio.door();
           if (res.message) toast(res.message);
         });
@@ -523,7 +537,7 @@ export class WorldScene extends Phaser.Scene {
         sprint = Math.hypot(ix, iy) > 0.92;
       }
       if (Phaser.Input.Keyboard.JustDown(k.e)) this.tryInteract();
-      if (Phaser.Input.Keyboard.JustDown(k.h) && this.riding) {
+      if (Phaser.Input.Keyboard.JustDown(k.h) && this.riding && this.passengerSeat === undefined) {
         this.net.socket.emit('honk');
         this.audio.horn(this.vehicleInfo(this.riding)?.kind ?? 'car', 1);
       }
@@ -531,8 +545,10 @@ export class WorldScene extends Phaser.Scene {
     }
 
     // --- movement with collision (diagonals normalised)
-    const len = Math.hypot(ix, iy);
-    const veh = this.vehicleInfo(this.riding);
+    const passenger = this.passengerSeat !== undefined;
+    const len = passenger || this.pendingVehicle ? 0 : Math.hypot(ix, iy);
+    const ride = this.vehicleInfo(this.riding);
+    const veh = passenger ? null : ride;
     const def = veh ? VEHICLES[veh.kind] : null;
     const running = !def && sprint && len > 0.15;
     const top = def ? def.speed : running ? RUN_SPEED : WALK_SPEED;
@@ -577,7 +593,7 @@ export class WorldScene extends Phaser.Scene {
         }
       }
     } else if (!this.sitting) {
-      this.me.setState(this.me.dir, false, false, veh);
+      this.me.setState(this.me.dir, false, passenger, veh, this.passengerSeat !== undefined && ride ? { kind: ride.kind, seat: this.passengerSeat } : undefined);
       this.me.setRunning(false);
     }
     this.audio.engine(veh && veh.kind !== 'cycle' ? veh.kind : null, Math.hypot(this.vel.x, this.vel.y) / top);
@@ -586,7 +602,7 @@ export class WorldScene extends Phaser.Scene {
     // --- send state
     const sendEvery = 1000 / NET_SEND_HZ;
     const changed = this.me.x !== this.lastSent.x || this.me.y !== this.lastSent.y || this.me.dir !== this.lastSent.dir || this.me.moving !== this.lastSent.moving;
-    if ((changed && time - this.lastSend > sendEvery) || time - this.lastSend > 1000) {
+    if (!passenger && !this.pendingVehicle && ((changed && time - this.lastSend > sendEvery) || time - this.lastSend > 1000)) {
       this.lastSend = time;
       this.lastSent = { x: this.me.x, y: this.me.y, dir: this.me.dir, moving: this.me.moving };
       this.net.socket.volatile.emit('move', { x: Math.round(this.me.x * 10) / 10, y: Math.round(this.me.y * 10) / 10, dir: this.me.dir, moving: this.me.moving, running: this.me.running, seq: ++this.seq });
@@ -613,6 +629,7 @@ export class WorldScene extends Phaser.Scene {
         : this.interactions.find(this.map, this.me.x, this.me.y, {
             sitting: this.sitting,
             riding: this.riding,
+            passenger,
             vehicles: this.map.id === 'campus' ? this.vehicles : [],
             ball: this.ball,
             animals: [...this.remotes.entries()].filter(([, r]) => r.char.species && r.char.root.visible).map(([id, r]) => ({ id, x: r.char.x, y: r.char.y, species: r.char.species! })),
@@ -659,7 +676,9 @@ export class WorldScene extends Phaser.Scene {
     else r.char.setPosition(x, y);
     const src = n && renderAt >= a.at ? n : a;
     r.char.seatDepthBoost = src.seat && src.dir === 'down' ? 6 : 0;
-    r.char.setState(src.dir, latest.moving && !src.seat, !!src.seat, this.vehicleInfo(src.vehicle));
+    const ride = this.vehicleInfo(src.vehicle);
+    const passenger = src.passengerSeat !== undefined;
+    r.char.setState(src.dir, latest.moving && !src.seat && !passenger, !!src.seat || passenger, passenger ? null : ride, src.passengerSeat !== undefined && ride ? { kind: ride.kind, seat: src.passengerSeat } : undefined);
     r.char.setHeld(latest.held);
     r.char.setRunning(!!latest.running && latest.moving);
     if (r.char.species) r.char.setPose(latest.pose ?? null);

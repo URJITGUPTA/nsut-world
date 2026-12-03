@@ -8,6 +8,9 @@ import {
   CHAT_RADIUS,
   COMPUTER_LINES,
   VEHICLES,
+  VOICE_RANGE_TILES,
+  PASSENGER_CAPACITY,
+  passengerOffset,
   bodyBlocked,
   exitSpot,
   hitsParked,
@@ -68,6 +71,8 @@ export interface ServerPlayer extends PlayerState {
   heldUntil: number;
   disconnectedAt: number | null;
   userId: string | null;
+  voiceEnabled?: boolean;
+  voicePeerKey?: string;
   /** Computer-controlled campus character. */
   npc: boolean;
   species?: Species;
@@ -81,6 +86,8 @@ const pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 interface ServerVehicle extends VehicleState {
   home: { x: number; y: number; dir: Dir };
   lastUsed: number;
+  lastMoved?: number;
+  passengers: (string | null)[];
 }
 
 /** Vehicles left away from home this long are returned to their spawn. */
@@ -112,7 +119,7 @@ export class Instance {
     this.world = { hour: 8.5, rate: HOUR_RATE, at: Date.now(), weather: 'sunny' };
     this.scheduleWeather();
     this.campus.vehicleSpawns.forEach((s, i) =>
-      this.vehicles.push({ id: `v${i}`, kind: s.kind, style: s.style, x: s.x, y: s.y, dir: s.dir, rider: null, home: { x: s.x, y: s.y, dir: s.dir }, lastUsed: 0 }),
+      this.vehicles.push({ id: `v${i}`, kind: s.kind, style: s.style, x: s.x, y: s.y, dir: s.dir, rider: null, passengers: Array(PASSENGER_CAPACITY[s.kind]).fill(null), home: { x: s.x, y: s.y, dir: s.dir }, lastUsed: 0 }),
     );
     const f = this.campus.field!;
     this.ball = { x: f.x + f.w / 2, y: f.y + f.h / 2, vx: 0, vy: 0 };
@@ -163,6 +170,8 @@ export class Instance {
   }
 
   attach(p: ServerPlayer, socket: Sock) {
+    p.voiceEnabled = false;
+    p.voicePeerKey = undefined;
     p.socketId = socket.id;
     p.disconnectedAt = null;
     socket.join(this.room(p.area));
@@ -170,6 +179,8 @@ export class Instance {
   }
 
   detach(p: ServerPlayer) {
+    p.voiceEnabled = false;
+    p.voicePeerKey = undefined;
     p.socketId = null;
     p.disconnectedAt = Date.now();
     this.standUp(p);
@@ -204,6 +215,7 @@ export class Instance {
    * a correction if anything is off.
    */
   handleMove(p: ServerPlayer, x: number, y: number, dir: Dir, moving: boolean, running = false) {
+    if (p.passengerSeat !== undefined) return;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (!['down', 'up', 'left', 'right'].includes(dir)) return;
     const now = Date.now();
@@ -242,6 +254,11 @@ export class Instance {
       veh.y = y;
       veh.dir = dir;
       veh.lastUsed = now;
+      if (dist > 0.05) veh.lastMoved = now;
+      for (const id of veh.passengers) {
+        const passenger = id ? this.players.get(id) : undefined;
+        if (passenger) this.syncPassenger(passenger, veh);
+      }
     }
     if (p.area === 'campus') this.dribble(p);
   }
@@ -311,28 +328,47 @@ export class Instance {
     p.lastMoveAt = Date.now();
   }
 
-  /**
-   * Leave the current vehicle. Cars park where they are and the driver steps
-   * out beside them; with `force` (disconnects) the driver is placed even if
-   * there is no clean exit spot.
-   */
+  private syncPassenger(p: ServerPlayer, v: ServerVehicle) {
+    const offset = passengerOffset(v.kind, v.dir, p.passengerSeat!);
+    p.x = v.x + offset.x;
+    p.y = v.y + offset.y;
+    p.dir = v.dir;
+    p.moving = false;
+    p.running = false;
+  }
+
+  private isVehicleMoving(v: ServerVehicle) {
+    return Date.now() - (v.lastMoved ?? 0) < 350;
+  }
+
   dismount(p: ServerPlayer, force = true): boolean {
     if (!p.vehicle) return true;
-    const v = this.vehicles.find((v) => v.id === p.vehicle);
-    if (!v) {
-      p.vehicle = null;
-      return true;
+    const v = this.vehicles.find((o) => o.id === p.vehicle);
+    const passenger = p.passengerSeat !== undefined;
+    if (v) {
+      if (passenger && !force && this.isVehicleMoving(v)) return false;
+      if (v.kind === 'car' || passenger) {
+        const map = getArea(p.area)!;
+        const spot = exitSpot(map, this.vehicles.map((o) => o === v ? { ...o, rider: null } : o), v);
+        if (!spot && !force) return false;
+        const safe = spot ?? nearestFree(map, v.x, v.y + 12);
+        p.x = safe.x;
+        p.y = safe.y;
+      }
+      if (passenger) v.passengers[p.passengerSeat!] = null;
+      else {
+        v.rider = null;
+        for (const id of v.passengers) {
+          const rider = id ? this.players.get(id) : undefined;
+          if (rider) this.dismount(rider);
+        }
+      }
+      v.lastUsed = Date.now();
     }
-    if (v.kind === 'car') {
-      const spot = exitSpot(getArea(p.area)!, this.vehicles.filter((o) => o.id !== v.id).concat({ ...v, rider: null }), v);
-      if (!spot && !force) return false;
-      const s = spot ?? { x: v.x, y: v.y + 12 };
-      p.x = s.x;
-      p.y = s.y;
-    }
-    v.rider = null;
-    v.lastUsed = Date.now();
     p.vehicle = null;
+    p.passengerSeat = undefined;
+    p.moving = false;
+    p.running = false;
     p.lastMoveAt = Date.now();
     p.moveBudget = 0;
     return true;
@@ -418,15 +454,26 @@ export class Instance {
     if (!v || p.area !== 'campus') return { ok: false, error: 'Nothing to ride here.' };
     const name = VEHICLES[v.kind].name;
     if (p.vehicle === id) {
+      const passenger = p.passengerSeat !== undefined;
+      if (passenger && this.isVehicleMoving(v)) return { ok: false, error: 'Wait for the vehicle to stop.' };
       if (!this.dismount(p, false)) return { ok: false, error: 'No room to get out here — move a bit.' };
-      return { ok: true, x: p.x, y: p.y, dir: p.dir, message: `You park the ${name}.` };
+      return { ok: true, x: p.x, y: p.y, dir: p.dir, message: passenger ? `You get out of the ${name}.` : `You park the ${name}.` };
     }
-    if (v.rider) return { ok: false, error: `Someone is already using that ${name}.` };
     if (p.vehicle) return { ok: false, error: 'Park your current vehicle first.' };
     if (p.seat) return { ok: false, error: 'Stand up first.' };
     const b = vehicleBox(v.kind, v.dir);
     const reach = distToObject({ x: (v.x - b.w / 2) / TILE, y: (v.y - b.h) / TILE, w: b.w / TILE, h: b.h / TILE }, p.x, p.y);
     if (reach > 22) return { ok: false, error: 'Too far away.' };
+    if (v.rider) {
+      const seat = v.passengers.indexOf(null);
+      if (seat < 0) return { ok: false, error: `No passenger seats available on this ${name}.` };
+      if (this.isVehicleMoving(v)) return { ok: false, error: 'Wait for the vehicle to stop.' };
+      v.passengers[seat] = p.id;
+      p.vehicle = id;
+      p.passengerSeat = seat;
+      this.syncPassenger(p, v);
+      return { ok: true, x: p.x, y: p.y, dir: p.dir, passengerSeat: seat, message: 'Riding along. Press E to get out when stopped.' };
+    }
     v.rider = p.id;
     v.lastUsed = Date.now();
     p.vehicle = id;
@@ -441,7 +488,7 @@ export class Instance {
 
   honk(p: ServerPlayer) {
     const v = p.vehicle ? this.vehicles.find((v) => v.id === p.vehicle) : null;
-    if (!v) return;
+    if (!v || v.rider !== p.id) return;
     this.io.to(this.room(p.area)).emit('honk', { id: p.id, kind: v.kind });
   }
 
@@ -615,6 +662,29 @@ export class Instance {
 
   // ---------------------------------------------------------------- tick
 
+  private voicePeers(p: ServerPlayer) {
+    return [...this.players.values()].filter((q) =>
+      q !== p && q.voiceEnabled && q.socketId && p.area === q.area &&
+      ((p.vehicle && p.vehicle === q.vehicle) || Math.hypot(p.x - q.x, p.y - q.y) <= VOICE_RANGE_TILES * TILE),
+    );
+  }
+
+  relayVoice(p: ServerPlayer, pcm: ArrayBuffer) {
+    if (!p.voiceEnabled) return;
+    for (const q of this.voicePeers(p)) this.io.to(q.socketId!).volatile.emit('voiceFrame', p.id, pcm);
+  }
+
+  private updateVoicePeers() {
+    for (const p of this.players.values()) {
+      if (!p.voiceEnabled || !p.socketId) continue;
+      const peers = this.voicePeers(p).map(({ id, name }) => ({ id, name }));
+      const key = JSON.stringify(peers);
+      if (key === p.voicePeerKey) continue;
+      p.voicePeerKey = key;
+      this.io.to(p.socketId).emit('voicePeers', peers);
+    }
+  }
+
   /** Runs at SNAPSHOT_HZ. */
   tick() {
     const now = Date.now();
@@ -644,19 +714,21 @@ export class Instance {
     }
     if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
 
+    this.updateVoicePeers();
+
     // Per-area snapshots
     const byArea = new Map<string, PlayerState[]>();
     for (const p of this.players.values()) {
       if (p.disconnectedAt) continue;
       const list = byArea.get(p.area) ?? [];
-      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, held: p.held, running: p.running || undefined, pose: p.pose ?? undefined });
+      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held, running: p.running || undefined, pose: p.pose ?? undefined });
       byArea.set(p.area, list);
     }
     for (const [area, players] of byArea) {
       this.io.to(this.room(area)).emit('snapshot', {
         t: now,
         players,
-        vehicles: area === 'campus' ? this.vehicles.map(({ id, kind, style, x, y, rider, dir }) => ({ id, kind, style, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, rider, dir })) : [],
+        vehicles: area === 'campus' ? this.vehicles.map((v) => ({ id: v.id, kind: v.kind, style: v.style, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, rider: v.rider, dir: v.dir, passengers: v.passengers, moving: this.isVehicleMoving(v) })) : [],
         ball: area === 'campus' ? this.ball : null,
       });
     }
