@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, buildCampus, formatHour, hourAt, isMokshaCampus, periodOf, type Emote } from '@nsut/shared';
+import { EMOTES, MENUS, buildCampus, formatHour, hourAt, periodOf, type Emote } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -430,7 +430,7 @@ function EscMenu() {
 // ------------------------------------------------------------------ root
 
 export function HUD() {
-  const campus = buildCampus(isMokshaCampus(useStore((s) => s.instance)));
+  const campus = useState(() => buildCampus())[0];
   const area = useStore((s) => s.area);
   return (
     <div className="pointer-events-none absolute inset-0 font-pixel">

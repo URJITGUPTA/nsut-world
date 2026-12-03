@@ -37,9 +37,6 @@ function bake(map: AreaMap) {
       g.fillRect(o.x, o.y, o.w, o.h);
       g.fillStyle = 'rgba(0,0,0,0.3)';
       g.fillRect(o.x, o.y + o.h - 1, o.w, 1);
-    } else if (o.type === 'fest_stage' || o.type === 'fest_dance' || o.type === 'fest_stall') {
-      g.fillStyle = o.type === 'fest_stage' ? '#a447a2' : '#eea65c';
-      g.fillRect(o.x, o.y, o.w, o.h);
     } else if (o.type.startsWith('tree')) {
       g.fillStyle = '#3f7a35';
       g.fillRect(o.x, o.y, 1, 1);

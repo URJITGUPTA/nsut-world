@@ -54,14 +54,11 @@ interface Brain {
 export class NpcDirector {
   readonly brains: Brain[] = [];
   private campus: AreaMap;
-  private performer?: ServerPlayer;
-  private audience: ServerPlayer[] = [];
-  private nextSet = 0;
   private seats: { o: MapObject; index: number }[] = [];
   private spots: { x: number; y: number }[] = [];
 
   constructor(private inst: Instance) {
-    this.campus = inst.campus;
+    this.campus = getArea('campus')!;
     for (const o of this.campus.objects) {
       if (o.type === 'bench' || o.type === 'umbrella') o.seats?.forEach((_, index) => this.seats.push({ o, index }));
     }
@@ -84,31 +81,6 @@ export class NpcDirector {
       if (!start) continue;
       const p = make('campus', start.x * TILE + 8, start.y * TILE + 12);
       this.brains.push({ p, mode: 'idle', path: [], until: Date.now() + Math.random() * 4000, nextChat: Date.now() + 20_000 + Math.random() * 60_000, nextLook: 0, greeted: new Map() });
-    }
-
-    if (this.inst.moksha) {
-      const stage = this.campus.objects.find((o) => o.type === 'fest_stage');
-      if (stage) {
-        this.performer = this.inst.createNpc('Moksha Live', randomAvatar(rand), 'campus', (stage.x + stage.w / 2) * TILE, (stage.y + stage.h) * TILE + 1);
-        for (let row = 0; row < 4; row++) {
-          for (let col = 0; col < 6; col++) {
-            const start = this.freeTileNear(this.campus, stage.x - 1 + col * 2, stage.y + stage.h + 2 + row * 3);
-            if (!start) continue;
-            const p = make('campus', start.x * TILE + 8, start.y * TILE + 12);
-            p.dir = 'up';
-            if (row < 2) this.audience.push(p);
-            else this.brains.push({ p, mode: 'idle', path: [], until: Date.now() + rand() * 6000, nextChat: Infinity, nextLook: Infinity, greeted: new Map() });
-          }
-        }
-        for (const stall of this.campus.objects.filter((o) => o.type === 'fest_stall')) {
-          const spot = { x: stall.x + 1, y: stall.y + stall.h };
-          this.spots.push(spot);
-          for (let offset = 0; offset < 2; offset++) {
-            const start = this.freeTileNear(this.campus, spot.x, spot.y + offset);
-            if (start) make('campus', start.x * TILE + 8, start.y * TILE + 12).dir = 'up';
-          }
-        }
-      }
     }
 
     // Seated NPCs inside buildings.
@@ -198,12 +170,6 @@ export class NpcDirector {
 
   /** Advance every NPC; called at the snapshot rate while real players are online. */
   tick(dt: number, now: number) {
-    if (this.performer && now >= this.nextSet) {
-      this.nextSet = now + 3200;
-      this.performer.dir = this.performer.dir === 'left' ? 'right' : 'left';
-      this.inst.emote(this.performer, 'music');
-      for (const fan of this.audience.filter(() => Math.random() < 0.25)) this.inst.emote(fan, 'heart');
-    }
     for (const b of this.brains) {
       const p = b.p;
       // --- social: greet real players who come close

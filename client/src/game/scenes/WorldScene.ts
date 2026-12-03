@@ -8,7 +8,6 @@ import {
   WALK_SPEED,
   RUN_SPEED,
   getArea,
-  isMokshaCampus,
   hourAt,
   moveBody,
   type AreaMap,
@@ -315,7 +314,7 @@ export class WorldScene extends Phaser.Scene {
   // ------------------------------------------------------------------ areas
 
   private loadArea(areaId: string, x: number, y: number, dir: Dir, roster: PlayerInfo[]) {
-    const map = getArea(areaId, isMokshaCampus(store.get().instance));
+    const map = getArea(areaId);
     if (!map) {
       toast(`Unknown area "${areaId}"`);
       return;

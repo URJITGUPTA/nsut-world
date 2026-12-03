@@ -101,16 +101,15 @@ export class Instance {
   event: CampusEvent | null = null;
   private nextWeatherAt = 0;
   private nextEventAt = Date.now() + 45_000;
-  readonly campus: AreaMap;
+  private campus: AreaMap;
 
   constructor(
     readonly id: string,
     private io: IO,
     private notices: NoticeStore,
-    readonly moksha = false,
   ) {
-    this.campus = getArea('campus', moksha)!;
-    this.world = { hour: moksha ? 18.5 : 8.5, rate: HOUR_RATE, at: Date.now(), weather: 'sunny' };
+    this.campus = getArea('campus')!;
+    this.world = { hour: 8.5, rate: HOUR_RATE, at: Date.now(), weather: 'sunny' };
     this.scheduleWeather();
     this.campus.vehicleSpawns.forEach((s, i) =>
       this.vehicles.push({ id: `v${i}`, kind: s.kind, style: s.style, x: s.x, y: s.y, dir: s.dir, rider: null, home: { x: s.x, y: s.y, dir: s.dir }, lastUsed: 0 }),
@@ -208,7 +207,7 @@ export class Instance {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (!['down', 'up', 'left', 'right'].includes(dir)) return;
     const now = Date.now();
-    const map = getArea(p.area, this.moksha)!;
+    const map = getArea(p.area)!;
     if (p.seat) {
       // Sitting players can only change facing; any move means they stood up.
       if (Math.hypot(x - p.x, y - p.y) > 2) this.standUp(p);
@@ -254,7 +253,7 @@ export class Instance {
   // ---------------------------------------------------------------- doors
 
   useDoor(p: ServerPlayer, doorId: string, socket: Sock) {
-    const map = getArea(p.area, this.moksha)!;
+    const map = getArea(p.area)!;
     const door = findObject(map, doorId);
     if (!door) return { ok: false, error: 'No door here.' };
     if (p.vehicle) return { ok: false, error: 'Park your vehicle before going inside.' };
@@ -281,7 +280,7 @@ export class Instance {
     socket.leave(this.room(p.area));
     this.io.to(this.room(p.area)).emit('roster', { remove: [p.id] });
     p.area = targetArea;
-    const free = nearestFree(getArea(targetArea, this.moksha)!, tx, ty);
+    const free = nearestFree(getArea(targetArea)!, tx, ty);
     p.x = free.x;
     p.y = free.y;
     p.dir = tdir;
@@ -302,7 +301,7 @@ export class Instance {
   standUp(p: ServerPlayer) {
     if (!p.seat) return;
     const [objId, idx] = p.seat.split('#');
-    const obj = findObject(getArea(p.area, this.moksha)!, objId);
+    const obj = findObject(getArea(p.area)!, objId);
     const seat = obj?.seats?.[Number(idx)];
     if (seat) {
       p.x = seat.standX;
@@ -325,7 +324,7 @@ export class Instance {
       return true;
     }
     if (v.kind === 'car') {
-      const spot = exitSpot(getArea(p.area, this.moksha)!, this.vehicles.filter((o) => o.id !== v.id).concat({ ...v, rider: null }), v);
+      const spot = exitSpot(getArea(p.area)!, this.vehicles.filter((o) => o.id !== v.id).concat({ ...v, rider: null }), v);
       if (!spot && !force) return false;
       const s = spot ?? { x: v.x, y: v.y + 12 };
       p.x = s.x;
@@ -345,7 +344,7 @@ export class Instance {
   }
 
   interact(p: ServerPlayer, req: InteractRequest): InteractResponse {
-    const map = getArea(p.area, this.moksha)!;
+    const map = getArea(p.area)!;
 
     // Shared vehicles live outside the static map.
     if (/^v\d+$/.test(req.objectId)) return this.vehicleInteract(p, req.objectId);
@@ -531,7 +530,7 @@ export class Instance {
     if (!text) return;
     const msg: ChatMsg = { id: p.id, name: p.name, text, t: Date.now(), kind: 'chat' };
     // Proximity chat: only players in the same area and within range.
-    const map = getArea(p.area, this.moksha)!;
+    const map = getArea(p.area)!;
     const radius = map.indoor ? Infinity : CHAT_RADIUS;
     for (const q of this.players.values()) {
       if (!q.socketId || q.area !== p.area) continue;
