@@ -36,11 +36,13 @@ export class AreaView {
   constructor(
     private scene: Phaser.Scene,
     readonly map: AreaMap,
+    private magic = false,
   ) {
     this.tilemap = scene.make.tilemap({ data: buildTileData(map), tileWidth: TILE, tileHeight: TILE });
     const tiles = this.tilemap.addTilesetImage(TILESET_KEY, TILESET_KEY, TILE, TILE, 0, 0)!;
     const layer = this.tilemap.createLayer(0, tiles, 0, 0)!;
     layer.setDepth(DEPTH_GROUND);
+    if (magic) layer.setTint(map.indoor ? 0xd9c9ef : 0xb8b3e3);
     this.objects.push(layer);
 
     const shadows = scene.add.graphics().setDepth(DEPTH_SHADOW);
@@ -59,6 +61,18 @@ export class AreaView {
     const bottom = (o.y + o.h) * TILE;
     const img = this.scene.add.image(x, y, key).setOrigin(0, 0).setDepth(bottom);
     this.objects.push(img);
+    if (this.magic) {
+      img.setTint(0xc3b3ed);
+      const lanterns=this.scene.add.graphics().setDepth(bottom+2);
+      this.objects.push(lanterns);
+      for (const dx of [9, o.w*TILE-9]) {
+        const lx=o.x*TILE+dx, ly=bottom-12;
+        lanterns.fillStyle(0x9b7bf2,0.25).fillCircle(lx,ly,12);
+        lanterns.fillStyle(0xffd7a7).fillRect(lx-2,ly-4,4,7);
+        lanterns.fillStyle(0xf0ddff).fillCircle(lx,ly-1,2);
+        this.lights.push({x:lx,y:ly,r:44});
+      }
+    }
     // Shadow cast to the lower-right
     shadows.fillStyle(0x1e1428, 0.2).fillRect((o.x + o.w) * TILE, o.y * TILE + 10, 7, o.h * TILE - 6);
     shadows.fillStyle(0x1e1428, 0.2).fillRect(o.x * TILE + 8, bottom, o.w * TILE - 1, 4);

@@ -5,6 +5,8 @@ import { AudioManager } from '../game/systems/Audio';
 import { NetClient } from '../net/NetClient';
 import { store, useStore } from '../state/store';
 import { HUD } from './HUD';
+import { isMagicCampus } from '@nsut/shared';
+import { MagicControls } from './MagicControls';
 import { VoiceControls } from './VoiceControls';
 
 let audioSingleton: AudioManager | null = null;
@@ -13,6 +15,7 @@ export function GameView() {
   const [network, setNetwork] = useState<NetClient | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const conn = useStore((s) => s.connection);
+  const instance = useStore(s=>s.instance);
   const err = useStore((s) => s.connError);
 
   useEffect(() => {
@@ -32,7 +35,7 @@ export function GameView() {
       window.removeEventListener('nsut:leave', leave);
       net.disconnect();
       game.destroy(true);
-      store.set({ chat: [], selfId: null, panel: null, escMenu: false, prompt: null, dots: [], nearby: [], event: null });
+      store.set({ chat: [], selfId: null, magic: null, panel: null, escMenu: false, prompt: null, dots: [], nearby: [], event: null });
     };
   }, []);
 
@@ -41,6 +44,7 @@ export function GameView() {
       <div ref={host} className="absolute inset-0" />
       {conn === 'connected' && <HUD />}
       {conn === 'connected' && network && <VoiceControls net={network} />}
+      {conn === 'connected' && network && isMagicCampus(instance) && <MagicControls net={network} />}
       {(conn === 'connecting' || conn === 'reconnecting') && (
         <div className="absolute inset-0 z-40 grid place-items-center bg-ink-900/70">
           <div className="px-panel-dark px-6 py-4 font-display text-sm tracking-wider">{conn === 'connecting' ? 'Walking through the main gate…' : 'Connection lost — reconnecting…'}</div>

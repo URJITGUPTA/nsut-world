@@ -1,6 +1,10 @@
 import Phaser from 'phaser';
 import {
   VEHICLES,
+  BROOM_SPEED,
+  isMagicCampus,
+  withinCampus,
+  type MagicFrame,
   EMOTES,
   INTERP_DELAY_MS,
   NET_SEND_HZ,
@@ -29,6 +33,7 @@ import { AreaView, DEPTH_OVERHEAD } from '../systems/AreaView';
 import { AudioManager } from '../systems/Audio';
 import { CameraRig } from '../systems/CameraRig';
 import { Interactions, type Target } from '../systems/Interactions';
+import { MagicView } from '../systems/MagicView';
 import { Lighting } from '../systems/Lighting';
 import { WeatherFX } from '../systems/Weather';
 import { ensureBaseTextures, ensureVehicleTexture } from '../textures';
@@ -53,6 +58,8 @@ export class WorldScene extends Phaser.Scene {
   private emoteKeys: Phaser.Input.Keyboard.Key[] = [];
 
   private view: AreaView | null = null;
+  private magicView?: MagicView;
+  private magicFrame?: MagicFrame;
   private map: AreaMap | null = null;
   private me: Character | null = null;
   private remotes = new Map<string, Remote>();
@@ -132,6 +139,8 @@ export class WorldScene extends Phaser.Scene {
       this.lastSent.x = p.x;
       this.lastSent.y = p.y;
     });
+    s.on('magicState',(magic)=>store.set({magic}));
+    s.on('magicNotice',(text)=>toast(text));
     s.on('chat', (m) => this.onChat(m));
     s.on('emote', ({ id, emote }) => {
       const c = id === store.get().selfId ? this.me : this.remotes.get(id)?.char;
@@ -236,6 +245,7 @@ export class WorldScene extends Phaser.Scene {
       r.buf.push({ ...p, at: now });
       if (r.buf.length > 30) r.buf.shift();
     }
+    this.magicFrame = snap.magic;
     // Keep our own vehicle where we predict it, take everything else from the server.
     const mine = this.passengerSeat === undefined ? this.riding : null;
     this.vehicles = snap.vehicles.map((v) => (v.id === mine && this.me ? { ...v, x: this.me.x, y: this.me.y, dir: this.me.dir } : v));
@@ -251,6 +261,7 @@ export class WorldScene extends Phaser.Scene {
   private reconcileSelf(p: PlayerState) {
     if (!this.me) return;
     this.me.setHeld(p.held);
+    this.me.flying = !!p.flying;
     if (!!p.seat !== this.sitting) {
       if (!p.seat && this.sitting) {
         this.sitting = false;
@@ -340,9 +351,13 @@ export class WorldScene extends Phaser.Scene {
     this.ballImg = this.ballShadow = null;
     this.ball = this.ballNext = this.ballPrev = null;
     this.view?.destroy();
+    this.magicView?.destroy();
+    this.magicFrame = undefined;
 
     this.map = map;
-    this.view = new AreaView(this, map);
+    const magicMode = isMagicCampus(store.get().instance);
+    this.view = new AreaView(this, map, magicMode);
+    this.magicView = magicMode ? new MagicView(this,map) : undefined;
     this.rig.setBounds(this.view.widthPx, this.view.heightPx);
     this.weather.setWorldSize(this.view.widthPx, this.view.heightPx);
 
@@ -353,6 +368,7 @@ export class WorldScene extends Phaser.Scene {
       this.me.setName(profile.name);
     }
     this.me.showName(settings.showNames);
+    this.me.flying = false;
     this.sitting = false;
     this.riding = null;
     this.passengerSeat = undefined;
@@ -367,8 +383,9 @@ export class WorldScene extends Phaser.Scene {
     }
     this.updateEventMarker();
     this.rig.snap(x, y);
-    store.set({ area: areaId, areaName: map.name, riding: false, sitting: false, panel: null, banner: map.name });
-    this.time.delayedCall(2600, () => store.get().banner === map.name && store.set({ banner: null }));
+    const title = magicMode && areaId === 'campus' ? 'Magic Campus' : map.name;
+    store.set({ area: areaId, areaName: title, riding: false, sitting: false, panel: null, banner: title });
+    this.time.delayedCall(2600, () => store.get().banner === title && store.set({ banner: null }));
   }
 
   private updateEventMarker() {
@@ -396,7 +413,8 @@ export class WorldScene extends Phaser.Scene {
         const spr = vehicleSprite(v.kind, v.style, v.dir);
         ensureVehicleTexture(this, spr.key);
         img.setTexture(spr.key).setFlip(spr.flipX, spr.flipY);
-        img.setPosition(Math.round(v.x), Math.round(v.y + spr.dy)).setDepth(v.y);
+        const lifted = this.magicFrame?.lifted.some(o=>o.id===v.id);
+        img.setPosition(Math.round(v.x), Math.round(v.y + spr.dy) - (lifted ? 15 : 0)).setDepth(v.y);
       }
     }
     for (const [id, img] of this.vehicleImgs) if (!seen.has(id)) img.destroy(), this.vehicleImgs.delete(id);
@@ -550,8 +568,10 @@ export class WorldScene extends Phaser.Scene {
     const ride = this.vehicleInfo(this.riding);
     const veh = passenger ? null : ride;
     const def = veh ? VEHICLES[veh.kind] : null;
-    const running = !def && sprint && len > 0.15;
-    const top = def ? def.speed : running ? RUN_SPEED : WALK_SPEED;
+    const flying = !!st.magic?.flying;
+    this.me.flying = flying;
+    const running = !def && !flying && sprint && len > 0.15;
+    const top = flying ? BROOM_SPEED : def ? def.speed : running ? RUN_SPEED : WALK_SPEED;
     let nx = 0,
       ny = 0;
     if (len > 0.15) {
@@ -577,7 +597,10 @@ export class WorldScene extends Phaser.Scene {
         vy = this.vel.y;
       const want: Dir = len > 0.15 ? (Math.abs(nx) > Math.abs(ny) ? (nx < 0 ? 'left' : 'right') : ny < 0 ? 'up' : 'down') : this.me.dir;
       const vehicles = this.map.id === 'campus' ? this.vehicles : [];
-      const res = moveBody(this.map, vehicles, veh?.kind ?? null, want, this.me.dir, this.me.x, this.me.y, (vx * dt) / 1000, (vy * dt) / 1000, this.riding);
+      const x = this.me.x+(vx*dt)/1000, y = this.me.y+(vy*dt)/1000;
+      const res = flying
+        ? (withinCampus(x,y,this.map.width,this.map.height) ? {x,y,dir:want} : {x:this.me.x,y:this.me.y,dir:want})
+        : moveBody(this.map, vehicles, veh?.kind ?? null, want, this.me.dir, this.me.x, this.me.y, (vx * dt) / 1000, (vy * dt) / 1000, this.riding);
       // Bumping into something kills velocity on that axis.
       if (res.x === this.me.x) this.vel.x = 0;
       if (res.y === this.me.y) this.vel.y = 0;
@@ -585,7 +608,7 @@ export class WorldScene extends Phaser.Scene {
       this.me.setPosition(res.x, res.y);
       this.me.setState(res.dir, moving, false, veh);
       this.me.setRunning(running && moving);
-      if (moving && !veh) {
+      if (moving && !veh && !flying) {
         this.stepTimer -= dt;
         if (this.stepTimer <= 0) {
           this.audio.step();
@@ -624,7 +647,7 @@ export class WorldScene extends Phaser.Scene {
 
     // --- interactions
     const target =
-      typing || this.transitioning
+      typing || this.transitioning || flying
         ? null
         : this.interactions.find(this.map, this.me.x, this.me.y, {
             sitting: this.sitting,
@@ -645,6 +668,11 @@ export class WorldScene extends Phaser.Scene {
     this.weather.update(this.rig.view, weather, this.map.indoor, dt, time);
     this.lighting.update(this.rig.view, this.view, hour, weather, this.headlights());
     this.audio.ambience(hour, weather, this.map.indoor, time);
+    if (this.magicView && this.magicFrame?.area === this.map.id) {
+      this.magicView.draw(this.magicFrame,st.magic,this.me,time);
+      if (this.me.flying) this.magicView.broom(this.me.x,this.me.y,this.me.dir);
+      for (const {char} of this.remotes.values()) if (char.flying && char.root.visible) this.magicView.broom(char.x,char.y,char.dir);
+    }
 
     // --- UI feeds (throttled)
     this.uiTimer -= dt;
@@ -676,6 +704,7 @@ export class WorldScene extends Phaser.Scene {
     else r.char.setPosition(x, y);
     const src = n && renderAt >= a.at ? n : a;
     r.char.seatDepthBoost = src.seat && src.dir === 'down' ? 6 : 0;
+    r.char.flying = !!src.flying;
     const ride = this.vehicleInfo(src.vehicle);
     const passenger = src.passengerSeat !== undefined;
     r.char.setState(src.dir, latest.moving && !src.seat && !passenger, !!src.seat || passenger, passenger ? null : ride, src.passengerSeat !== undefined && ride ? { kind: ride.kind, seat: src.passengerSeat } : undefined);
@@ -719,7 +748,7 @@ export class WorldScene extends Phaser.Scene {
     this.offs.forEach((f) => f());
     this.offs = [];
     const s = this.net.socket;
-    for (const ev of ['snapshot', 'roster', 'correct', 'chat', 'emote', 'world', 'notices', 'event', 'online', 'goal', 'honk', 'say'] as const) s.off(ev);
+    for (const ev of ['snapshot', 'roster', 'correct', 'chat', 'emote', 'world', 'notices', 'event', 'online', 'goal', 'honk', 'say', 'magicState', 'magicNotice'] as const) s.off(ev);
     this.audio.engine(null, 0);
     this.net.onJoined = null;
   }

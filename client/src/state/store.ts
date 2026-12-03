@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type ChatMsg, type Notice, type WorldState } from '@nsut/shared';
+import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type ChatMsg, type MagicPersonal, type Notice, type WorldState } from '@nsut/shared';
 
 export type Panel =
   | { kind: 'menu'; objectId: string; menuId: string }
@@ -49,6 +49,7 @@ export interface GameStore {
   bigMap: boolean;
   score: [number, number];
   banner: string | null;
+  magic: MagicPersonal | null;
   riding: boolean;
   sitting: boolean;
 }
@@ -100,6 +101,7 @@ let state: GameStore = {
   bigMap: false,
   score: [0, 0],
   banner: null,
+  magic: null,
   riding: false,
   sitting: false,
 };
