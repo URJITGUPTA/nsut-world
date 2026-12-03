@@ -1,0 +1,215 @@
+import { TILE } from '../constants';
+import { AreaBuilder } from './builder';
+import { BUILDINGS } from './campus';
+import { T } from './terrain';
+import type { AreaMap } from './types';
+
+type Layout = (b: AreaBuilder, w: number, h: number) => void;
+
+interface RoomDef {
+  w: number;
+  h: number;
+  floor: number;
+  layout: Layout;
+}
+
+/** Reusable interior layouts. Several buildings can share one layout. */
+const LAYOUTS: Record<string, RoomDef> = {
+  library: {
+    w: 28,
+    h: 18,
+    floor: T.FloorCarpet,
+    layout: (b) => {
+      for (let x = 2; x <= 24; x += 2) if (x < 11 || x > 16) b.prop('bookshelf', x, 3);
+      b.prop('poster', 12, 3, { name: 'Silence Please', text: 'SILENCE PLEASE. Library hours: 9 AM – 8 PM (10 PM during exams).' });
+      b.prop('poster', 14, 3, { name: 'New Arrivals', text: 'New arrivals: Machine Learning, VLSI Design, Control Systems. Ask at the counter.' });
+      for (const y of [7, 10]) for (const x of [3, 7, 11]) b.prop('desk', x, y);
+      for (const y of [7, 10, 13]) for (const x of [18, 21, 24]) b.prop('bookshelf', x, y);
+      b.prop('reception', 3, 14, { name: 'Issue Counter', text: 'Librarian: "Return the overdue ones first, beta. Fine is ₹2 a day."' });
+      b.prop('pcdesk', 11, 14, { name: 'OPAC Terminal' });
+      b.prop('pot', 1, 3);
+      b.prop('pot', 26, 3);
+      b.prop('pot', 1, 15);
+    },
+  },
+  canteen: {
+    w: 28,
+    h: 16,
+    floor: T.FloorTile,
+    layout: (b) => {
+      b.prop('counter', 4, 4, { target: 'canteen', name: 'Food Counter' });
+      b.prop('counter', 8, 4, { target: 'canteen', name: 'Food Counter' });
+      b.prop('counter', 12, 4, { target: 'canteen', name: 'Food Counter' });
+      b.prop('poster', 5, 3, { name: 'Menu Board', text: 'TODAY: Chole Bhature ₹50 · Maggi ₹40 · Cutting chai ₹10 · Cold coffee ₹50' });
+      b.prop('coffee', 18, 4, { target: 'coffee' });
+      b.prop('cooler', 20, 4);
+      b.prop('vending', 22, 4, { target: 'vending' });
+      for (const y of [8, 12]) for (const x of [3, 7, 11, 15, 19, 23]) b.prop('dtable', x, y);
+      b.prop('pot', 1, 3);
+      b.prop('pot', 26, 3);
+    },
+  },
+  mess: {
+    w: 26,
+    h: 14,
+    floor: T.FloorTile,
+    layout: (b) => {
+      b.prop('counter', 4, 4, { target: 'mess', name: 'Mess Counter' });
+      b.prop('counter', 8, 4, { target: 'mess', name: 'Mess Counter' });
+      b.prop('poster', 14, 3, { name: 'Mess Menu', text: 'Mon: Rajma · Tue: Kadhi · Wed: Aloo-Gobhi · Thu: PANEER · Fri: Chole · Sat: Khichdi · Sun: Special' });
+      b.prop('cooler', 20, 4);
+      for (const y of [7, 10]) for (const x of [3, 7, 11, 15, 19]) b.prop('dtable', x, y);
+    },
+  },
+  admin: {
+    w: 24,
+    h: 14,
+    floor: T.FloorTile,
+    layout: (b) => {
+      b.prop('reception', 9, 5, { name: 'Reception', text: 'Reception: "Fee receipts at window 3. Bonafide certificate takes 2 working days."' });
+      b.prop('notice', 3, 3, { name: 'Office Notice Board' });
+      b.prop('atm', 20, 3);
+      b.prop('poster', 13, 3, { name: 'Vision', text: 'NSUT — Netaji Subhas University of Technology, New Delhi.' });
+      b.prop('sofa', 2, 9);
+      b.prop('sofa', 19, 9);
+      b.prop('rug', 10, 8);
+      b.prop('pot', 1, 3);
+      b.prop('pot', 22, 3);
+      b.prop('cooler', 17, 3);
+    },
+  },
+  lab: {
+    w: 30,
+    h: 18,
+    floor: T.FloorTile,
+    layout: (b) => {
+      b.prop('whiteboard', 11, 3, { text: 'TODAY: Hackathon kickoff 4 PM · Wi-Fi: ask the lab assistant · git push --force is NOT a personality.' });
+      b.prop('whiteboard', 4, 3, { name: 'Seminar Schedule', text: 'APJ Seminar Hall — Placement talk Thu 3 PM · Robotics club demo Sat.' });
+      for (const y of [6, 10, 14]) for (const x of [3, 7, 11, 17, 21, 25]) b.prop('pcdesk', x, y);
+      b.prop('coffee', 26, 3, { target: 'coffee' });
+      b.prop('cooler', 28, 3);
+      b.prop('pot', 1, 3);
+    },
+  },
+  classroom: {
+    w: 22,
+    h: 14,
+    floor: T.FloorWood,
+    layout: (b) => {
+      b.prop('blackboard', 8, 3, { text: 'Lecture 14 — Fourier Transform. Assignment due Friday. Attendance below 75% = debarred!' });
+      b.prop('desk', 10, 4, { name: "Professor's desk" });
+      for (const y of [7, 10]) for (const x of [2, 5, 8, 12, 15, 18]) b.prop('desk', x, y);
+      b.prop('poster', 2, 3, { name: 'Timetable', text: 'Mon 9AM: DSA · 11AM: Signals · 2PM: Lab · Tue: Maths III · Wed: Electives' });
+    },
+  },
+  studio: {
+    w: 26,
+    h: 16,
+    floor: T.FloorWood,
+    layout: (b) => {
+      b.prop('whiteboard', 4, 3, { name: 'Studio Crit Board', text: 'Studio crit FRIDAY 2 PM. Bring 3 concepts, not 1. "Make it pop" is not feedback.' });
+      b.prop('whiteboard', 15, 3, { name: 'Design Process', text: 'Empathise → Define → Ideate → Prototype → Test → (repeat until the jury smiles)' });
+      b.prop('poster', 10, 3, { name: 'Type Specimen', text: 'A giant type specimen poster. Someone has circled bad kerning in red marker.' });
+      b.prop('poster', 12, 3, { name: 'Exhibition', text: 'Final-year B.Des show: product, UX and communication design. Opening Saturday 5 PM.' });
+      for (const x of [3, 8, 13]) b.prop('dtable', x, 7, { name: 'Studio table' });
+      for (const x of [3, 8, 13]) b.prop('dtable', x, 11, { name: 'Studio table' });
+      for (const y of [7, 10]) b.prop('pcdesk', 20, y, { name: 'Design workstation', text: 'Figma is open. 47 frames named "Final_final_v3".' });
+      b.prop('bookshelf', 22, 3, { name: 'Material Library', text: 'Samples of wood, acrylic, fabric and foam board. Please return what you borrow.' });
+      b.prop('coffee', 19, 3, { target: 'coffee' });
+      b.prop('pot', 1, 3);
+      b.prop('pot', 24, 3);
+      b.prop('sofa', 19, 13);
+    },
+  },
+  hostel: {
+    w: 22,
+    h: 14,
+    floor: T.FloorWood,
+    layout: (b) => {
+      b.prop('tv', 9, 3, { text: 'India need 12 off the last over... the whole common room is screaming.' });
+      b.prop('rug', 9, 6);
+      b.prop('sofa', 4, 7);
+      b.prop('sofa', 15, 7);
+      b.prop('carrom', 3, 10, { text: 'Carrom: the queen is pocketed. Someone yells "COVER!"' });
+      b.prop('ttable', 15, 10, { text: 'Table tennis: you lose 11–3 to a second-year. Respect.' });
+      b.prop('cooler', 20, 3);
+      b.prop('notice', 2, 3, { name: 'Hostel Notice Board' });
+      b.prop('poster', 13, 3, { name: 'Rules', text: 'In-time 11 PM. No cooking in rooms. Yes, that includes the kettle Maggi.' });
+    },
+  },
+  auditorium: {
+    w: 26,
+    h: 16,
+    floor: T.FloorCarpet,
+    layout: (b) => {
+      b.fill(T.Stage, 3, 3, 20, 3);
+      b.prop('speaker', 3, 3);
+      b.prop('speaker', 22, 3);
+      b.prop('poster', 12, 3, { name: 'Tonight', text: "Tonight at the Mini Auditorium: open mic, a quiz, and somebody's guitar that is slightly out of tune." });
+      for (const y of [8, 10, 12]) for (const x of [3, 14]) b.prop('seatrow', x, y);
+    },
+  },
+  sports: {
+    w: 24,
+    h: 14,
+    floor: T.FloorWood,
+    layout: (b) => {
+      b.prop('ttable', 4, 5, { text: 'Smash! The ball is somewhere under the bleachers now.' });
+      b.prop('ttable', 10, 5, { text: 'Doubles match in progress. You wait for "next".' });
+      b.prop('ttable', 16, 5, { text: 'Practice rally: 40 hits. Personal best.' });
+      b.prop('bench', 3, 10);
+      b.prop('bench', 8, 10);
+      b.prop('bench', 14, 10);
+      b.prop('bench', 19, 10);
+      b.prop('cooler', 22, 3);
+      b.prop('poster', 2, 3, { name: 'Sports Calendar', text: 'Inter-college football trials Saturday 7 AM on the main ground.' });
+    },
+  },
+};
+
+/** Which layout each enterable building uses — derived from the campus plan. */
+const AREA_LAYOUT: Record<string, string> = Object.fromEntries(
+  BUILDINGS.filter((b) => b.target && b.layout && b.doorDx !== undefined).map((b) => [b.target!, b.layout!]),
+);
+
+export const INTERIOR_IDS = Object.keys(AREA_LAYOUT);
+
+const cache = new Map<string, AreaMap>();
+
+export function buildInterior(id: string): AreaMap | null {
+  if (cache.has(id)) return cache.get(id)!;
+  const layoutKey = AREA_LAYOUT[id];
+  const building = BUILDINGS.find((b) => b.target === id);
+  if (!layoutKey || !building || building.doorDx === undefined) return null;
+  const def = LAYOUTS[layoutKey];
+  const { w, h } = def;
+  const b = new AreaBuilder(id, w, h, def.floor);
+  // Walls: three-tile-tall back wall, side walls, front wall.
+  b.fill(T.WallInt, 0, 0, w, 3).fill(T.WallInt, 0, 0, 1, h).fill(T.WallInt, w - 1, 0, 1, h).fill(T.WallInt, 0, h - 1, w, 1);
+  const ex = Math.floor(w / 2) - 1;
+  b.fill(T.ExitMat, ex, h - 2, 2, 1);
+  b.prop('pot', 1, h - 2);
+  def.layout(b, w, h);
+  // Exit trigger sits on the mat.
+  b.objects.push({
+    id: `${id}:exit`,
+    type: 'exitdoor',
+    x: ex,
+    y: h - 2,
+    w: 2,
+    h: 1,
+    solid: false,
+    interact: 'exit',
+    name: 'Exit to campus',
+  });
+  const doorX = (building.x + building.doorDx) * TILE + TILE / 2;
+  const doorY = (building.y + building.h) * TILE + 12;
+  const map = b.finalize({
+    name: building.name,
+    spawn: { x: (ex + 1) * TILE, y: (h - 3) * TILE + 10 },
+    indoor: true,
+    exit: { area: 'campus', x: doorX, y: doorY },
+  });
+  cache.set(id, map);
+  return map;
+}

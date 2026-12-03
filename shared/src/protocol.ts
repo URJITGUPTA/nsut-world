@@ -1,0 +1,182 @@
+import type { AvatarConfig } from './avatar';
+import type { Emote, ItemIcon } from './content';
+import type { Dir } from './maps/types';
+import type { WorldState } from './world';
+import type { VehicleKind } from './vehicles';
+
+/** Static info about a player (sent on join / area change). */
+export interface PlayerInfo {
+  id: string;
+  name: string;
+  avatar: AvatarConfig;
+  /** Computer-controlled campus character. */
+  npc?: boolean;
+  /** Animal NPCs. */
+  species?: Species;
+  /** Colour variant for animals. */
+  variant?: number;
+}
+
+export type Species = 'cat' | 'peacock' | 'monkey';
+
+/** Dynamic per-tick state. */
+export interface PlayerState {
+  id: string;
+  x: number;
+  y: number;
+  dir: Dir;
+  moving: boolean;
+  running?: boolean;
+  /** Special animal pose (cat loafing, peacock tail display). */
+  pose?: 'sit' | 'display' | null;
+  /** Seat key `${objectId}#${seatIndex}` when sitting. */
+  seat: string | null;
+  /** Vehicle id when riding / driving. */
+  vehicle: string | null;
+  /** Item currently held/consumed (shown as an icon). */
+  held: ItemIcon | null;
+}
+
+export interface VehicleState {
+  id: string;
+  kind: VehicleKind;
+  style: string;
+  x: number;
+  y: number;
+  rider: string | null;
+  dir: Dir;
+}
+
+export interface BallState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface Snapshot {
+  t: number;
+  players: PlayerState[];
+  vehicles: VehicleState[];
+  ball: BallState | null;
+}
+
+export interface CampusEvent {
+  id: string;
+  title: string;
+  where: string;
+  x: number;
+  y: number;
+  endsAt: number;
+}
+
+export interface Notice {
+  id: string;
+  text: string;
+  author: string;
+  at: number;
+}
+
+export interface JoinRequest {
+  name: string;
+  avatar: AvatarConfig;
+  /** Session token from a previous connection, for reconnection. */
+  token?: string;
+  /** Supabase access token, when auth is configured. */
+  accessToken?: string;
+  /** Preferred instance (from an invite link), e.g. "campus-1". */
+  campus?: string;
+}
+
+export interface JoinResponse {
+  ok: boolean;
+  error?: string;
+  selfId?: string;
+  token?: string;
+  name?: string;
+  instance?: string;
+  area?: string;
+  x?: number;
+  y?: number;
+  dir?: Dir;
+  world?: WorldState;
+  roster?: PlayerInfo[];
+  notices?: Notice[];
+  event?: CampusEvent | null;
+  online?: number;
+}
+
+export interface MoveMsg {
+  x: number;
+  y: number;
+  dir: Dir;
+  moving: boolean;
+  /** Sprinting (Shift). */
+  running?: boolean;
+  seq: number;
+}
+
+export interface DoorResponse {
+  ok: boolean;
+  error?: string;
+  area?: string;
+  x?: number;
+  y?: number;
+  dir?: Dir;
+  roster?: PlayerInfo[];
+}
+
+export interface InteractRequest {
+  objectId: string;
+  action?: string;
+  payload?: string;
+  seat?: number;
+}
+
+export interface InteractResponse {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  x?: number;
+  y?: number;
+  dir?: Dir;
+}
+
+export interface ChatMsg {
+  id: string;
+  name: string;
+  text: string;
+  t: number;
+  kind: 'chat' | 'system' | 'action';
+}
+
+export interface ServerToClient {
+  snapshot: (s: Snapshot) => void;
+  roster: (r: { add?: PlayerInfo[]; remove?: string[] }) => void;
+  correct: (p: { x: number; y: number; area: string }) => void;
+  chat: (m: ChatMsg) => void;
+  emote: (e: { id: string; emote: Emote }) => void;
+  world: (w: WorldState) => void;
+  notices: (n: Notice[]) => void;
+  event: (e: CampusEvent | null) => void;
+  online: (n: number) => void;
+  goal: (g: { scorer: string | null; side: number; score: [number, number] }) => void;
+  honk: (h: { id: string; kind: VehicleKind }) => void;
+  /** Speech-bubble only (animal sounds) — not added to the chat log. */
+  say: (s: { id: string; text: string; sound?: Species }) => void;
+}
+
+export interface ClientToServer {
+  join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;
+  move: (m: MoveMsg) => void;
+  door: (doorId: string, ack: (res: DoorResponse) => void) => void;
+  interact: (req: InteractRequest, ack: (res: InteractResponse) => void) => void;
+  stand: () => void;
+  chat: (text: string) => void;
+  emote: (e: Emote) => void;
+  kick: () => void;
+  honk: () => void;
+  profile: (p: { name?: string; avatar?: AvatarConfig }) => void;
+  postNotice: (text: string, ack: (res: { ok: boolean; error?: string }) => void) => void;
+  setWorld: (p: { hour?: number; weather?: string }) => void;
+}

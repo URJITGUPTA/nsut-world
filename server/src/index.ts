@@ -1,0 +1,283 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Server } from 'socket.io';
+import {
+  EMOTES,
+  INSTANCE_CAPACITY,
+  NAME_MAX,
+  NAME_MIN,
+  SNAPSHOT_HZ,
+  BALL_HZ,
+  WEATHERS,
+  formatHour,
+  getArea,
+  nearestFree,
+  sanitizeAvatar,
+  type ClientToServer,
+  type ServerToClient,
+  type Weather,
+} from '@nsut/shared';
+import { authMode, requireAuth, verifyAccessToken } from './auth';
+import { Instance, sanitizeText, type ServerPlayer } from './Instance';
+import { NoticeStore } from './notices';
+import { RateLimiter } from './rate';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const DEV = process.env.NODE_ENV !== 'production';
+// In development use GAME_PORT (PORT is often claimed by tooling); in production honour PORT for hosts.
+const PORT = Number((DEV ? process.env.GAME_PORT : process.env.PORT) ?? 3001);
+const DIST = resolve(here, '../../client/dist');
+
+// ------------------------------------------------------------------ HTTP (static + health)
+const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+
+const http = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://x');
+  if (url.pathname === '/api/invite') {
+    // LAN addresses so an invite link works from other devices on the same network.
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .filter((a) => a && a.family === 'IPv4' && !a.internal)
+      .map((a) => a!.address);
+    // Prefer normal home/office LAN ranges; VPN / CGNAT interfaces confuse people.
+    const privateLan = lan.filter((ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ lan: privateLan.length ? privateLan : lan }));
+    return;
+  }
+  if (url.pathname === '/api/health') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, auth: authMode, instances: instances.map((i) => ({ id: i.id, players: i.activeCount })) }));
+    return;
+  }
+  if (!existsSync(DIST)) {
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('NSUT World server. In development, open the Vite client at http://localhost:5190');
+    return;
+  }
+  let file = normalize(join(DIST, decodeURIComponent(url.pathname)));
+  if (!file.startsWith(DIST)) {
+    res.writeHead(403).end();
+    return;
+  }
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html');
+  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+  createReadStream(file).pipe(res);
+});
+
+const io = new Server<ClientToServer, ServerToClient>(http, {
+  cors: DEV ? { origin: true } : undefined,
+  pingInterval: 10_000,
+  pingTimeout: 8_000,
+  maxHttpBufferSize: 16_000,
+});
+
+// ------------------------------------------------------------------ instances
+const notices = new NoticeStore(resolve(here, '../data/notices.json'));
+const instances: Instance[] = [];
+const byToken = new Map<string, { inst: Instance; player: ServerPlayer }>();
+
+function pickInstance(preferred?: string) {
+  // Invite links name an instance so friends land on the same campus.
+  const wanted = typeof preferred === 'string' ? instances.find((i) => i.id === preferred && i.activeCount < INSTANCE_CAPACITY) : undefined;
+  if (wanted) return wanted;
+  let inst = instances.find((i) => i.activeCount < INSTANCE_CAPACITY);
+  if (!inst) {
+    inst = new Instance(`campus-${instances.length + 1}`, io, notices);
+    instances.push(inst);
+    console.log(`[instance] created ${inst.id}`);
+  }
+  return inst;
+}
+
+function cleanName(raw: unknown, inst: Instance) {
+  let name = sanitizeText(raw, NAME_MAX).replace(/[^\p{L}\p{N} _.\-]/gu, '');
+  if (name.length < NAME_MIN) name = `Student${Math.floor(Math.random() * 900 + 100)}`;
+  const taken = new Set([...inst.players.values()].filter((p) => !p.npc).map((p) => p.name.toLowerCase()));
+  let final = name;
+  for (let n = 2; taken.has(final.toLowerCase()); n++) final = `${name.slice(0, NAME_MAX - 3)}#${n}`;
+  return final;
+}
+
+io.on('connection', (socket) => {
+  let ctx: { inst: Instance; player: ServerPlayer } | null = null;
+
+  socket.on('join', async (req, ack) => {
+    if (typeof ack !== 'function') return;
+    if (ctx) return ack({ ok: false, error: 'Already joined.' });
+    const userId = await verifyAccessToken(req?.accessToken);
+    if (requireAuth && !userId) return ack({ ok: false, error: 'Please sign in to join.' });
+
+    // Reconnection: resume a ghost session within the grace window.
+    const prev = typeof req?.token === 'string' ? byToken.get(req.token) : undefined;
+    if (prev && prev.inst.players.has(prev.player.id)) {
+      ctx = prev;
+      const p = prev.player;
+      if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
+      p.avatar = sanitizeAvatar(req.avatar);
+      prev.inst.attach(p, socket);
+      prev.inst.broadcastOnline();
+      console.log(`[join] ${p.name} resumed in ${prev.inst.id}/${p.area}`);
+    } else {
+      const inst = pickInstance(req?.campus);
+      const map = getArea('campus')!;
+      const spawn = nearestFree(map, map.spawn.x + (Math.random() * 48 - 24), map.spawn.y + (Math.random() * 32 - 16));
+      const token = randomBytes(18).toString('base64url');
+      const player: ServerPlayer = {
+        id: randomUUID().slice(0, 8),
+        name: cleanName(req?.name, inst),
+        avatar: sanitizeAvatar(req?.avatar),
+        area: 'campus',
+        x: spawn.x,
+        y: spawn.y,
+        dir: 'up',
+        moving: false,
+        seat: null,
+        vehicle: null,
+        held: null,
+        heldUntil: 0,
+        token,
+        socketId: socket.id,
+        lastMoveAt: Date.now(),
+        moveBudget: 0,
+        disconnectedAt: null,
+        userId,
+        npc: false,
+        limits: {
+          chat: new RateLimiter(5, 1.2),
+          emote: new RateLimiter(4, 2),
+          move: new RateLimiter(40, 30),
+          interact: new RateLimiter(6, 3),
+          world: new RateLimiter(2, 1 / 6),
+        },
+      };
+      ctx = { inst, player };
+      byToken.set(token, ctx);
+      inst.addPlayer(player, socket);
+      console.log(`[join] ${player.name} (${player.id}) -> ${inst.id}`);
+      inst.systemChat(null, `${player.name} arrived on campus.`);
+    }
+    const { inst, player: p } = ctx;
+    ack({
+      ok: true,
+      selfId: p.id,
+      token: p.token,
+      name: p.name,
+      instance: inst.id,
+      area: p.area,
+      x: p.x,
+      y: p.y,
+      dir: p.dir,
+      world: inst.world,
+      roster: inst.rosterFor(p.area).filter((r) => r.id !== p.id),
+      notices: notices.all(),
+      event: inst.event,
+      online: inst.activeCount,
+    });
+  });
+
+  socket.on('move', (m) => {
+    if (!ctx || !m || !ctx.player.limits.move.take()) return;
+    ctx.inst.handleMove(ctx.player, Number(m.x), Number(m.y), m.dir, !!m.moving, !!m.running);
+  });
+
+  socket.on('door', (doorId, ack) => {
+    if (!ctx || typeof ack !== 'function' || typeof doorId !== 'string') return;
+    if (!ctx.player.limits.interact.take()) return ack({ ok: false, error: 'Slow down!' });
+    ack(ctx.inst.useDoor(ctx.player, doorId, socket));
+  });
+
+  socket.on('interact', (req, ack) => {
+    if (!ctx || typeof ack !== 'function' || !req || typeof req.objectId !== 'string') return;
+    if (!ctx.player.limits.interact.take()) return ack({ ok: false, error: 'Slow down!' });
+    ack(ctx.inst.interact(ctx.player, { objectId: req.objectId, action: typeof req.action === 'string' ? req.action : undefined, seat: typeof req.seat === 'number' ? req.seat : undefined }));
+  });
+
+  socket.on('stand', () => {
+    if (ctx) ctx.inst.standUp(ctx.player);
+  });
+
+  socket.on('honk', () => {
+    if (ctx && ctx.player.limits.emote.take()) ctx.inst.honk(ctx.player);
+  });
+
+  socket.on('kick', () => {
+    if (ctx && ctx.player.limits.interact.take()) ctx.inst.kick(ctx.player);
+  });
+
+  socket.on('chat', (text) => {
+    if (!ctx) return;
+    if (!ctx.player.limits.chat.take()) return;
+    ctx.inst.chat(ctx.player, text);
+  });
+
+  socket.on('emote', (e) => {
+    if (!ctx || !EMOTES.includes(e) || !ctx.player.limits.emote.take()) return;
+    ctx.inst.emote(ctx.player, e);
+  });
+
+  socket.on('profile', (p) => {
+    if (!ctx || !p) return;
+    const { inst, player } = ctx;
+    if (p.avatar) player.avatar = sanitizeAvatar(p.avatar);
+    if (typeof p.name === 'string' && p.name !== player.name) player.name = cleanName(p.name, inst);
+    io.to(inst.room(player.area)).emit('roster', { add: [inst.info(player)] });
+  });
+
+  socket.on('postNotice', (text, ack) => {
+    if (!ctx || typeof ack !== 'function') return;
+    if (!ctx.player.limits.chat.take()) return ack({ ok: false, error: 'Slow down!' });
+    const clean = sanitizeText(text, 160);
+    if (clean.length < 4) return ack({ ok: false, error: 'Write a little more.' });
+    notices.add(clean, ctx.player.name);
+    for (const inst of instances) for (const q of inst.players.values()) if (q.socketId) io.to(q.socketId).emit('notices', notices.all());
+    ack({ ok: true });
+  });
+
+  // Any player can change the campus weather / time of day. It's shared by
+  // everyone in the instance, so it's rate-limited and announced.
+  socket.on('setWorld', (p) => {
+    if (!ctx || !p) return;
+    if (!ctx.player.limits.world.take()) {
+      socket.emit('chat', { id: 'system', name: 'NSUT', text: 'Easy! The sky needs a few seconds between changes.', t: Date.now(), kind: 'system' });
+      return;
+    }
+    const hour = typeof p.hour === 'number' && p.hour >= 0 && p.hour < 24 ? p.hour : undefined;
+    const weather = WEATHERS.includes(p.weather as Weather) ? (p.weather as Weather) : undefined;
+    if (hour === undefined && weather === undefined) return;
+    ctx.inst.setWorld(hour, weather);
+    const what = weather ? `the weather to ${{ sunny: 'sunny', cloudy: 'cloudy', rain: 'rain', storm: 'a thunderstorm' }[weather]}` : `the time to ${formatHour(hour!)}`;
+    ctx.inst.systemChat(null, `${ctx.player.name} changed ${what}.`);
+  });
+
+  socket.on('disconnect', () => {
+    if (!ctx) return;
+    const { inst, player } = ctx;
+    if (player.socketId !== socket.id) return; // superseded by a reconnect
+    inst.detach(player);
+    io.to(inst.room(player.area)).emit('roster', { remove: [player.id] });
+    inst.broadcastOnline();
+    console.log(`[leave] ${player.name} (grace ${Math.round(20)}s)`);
+  });
+});
+
+// ------------------------------------------------------------------ loops
+setInterval(() => {
+  for (const inst of instances) inst.tick();
+  for (const [token, c] of byToken) if (!c.inst.players.has(c.player.id)) byToken.delete(token);
+}, 1000 / SNAPSHOT_HZ);
+
+let lastBall = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dt = (now - lastBall) / 1000;
+  lastBall = now;
+  for (const inst of instances) inst.stepBall(dt);
+}, 1000 / BALL_HZ);
+
+pickInstance();
+http.listen(PORT, () => console.log(`NSUT World server on :${PORT}  (auth: ${authMode}${DEV ? ', dev' : ''})`));

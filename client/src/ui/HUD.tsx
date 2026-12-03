@@ -1,0 +1,449 @@
+import { useEffect, useRef, useState } from 'react';
+import { EMOTES, MENUS, buildCampus, formatHour, hourAt, periodOf, type Emote } from '@nsut/shared';
+import { bus } from '../state/bus';
+import { store, useStore } from '../state/store';
+import { AvatarCanvas } from './AvatarCanvas';
+import { AvatarEditor } from './AvatarEditor';
+import { Minimap } from './Minimap';
+import { Modal } from './Modal';
+import { PixelIcon } from './PixelIcon';
+import { SettingsPanel } from './SettingsPanel';
+import { TouchControls } from './TouchControls';
+import { WorldControls } from './WorldControls';
+import { emoteBubble } from '../game/art/fx';
+
+// ------------------------------------------------------------------ top-left: profile + nearby
+
+function ProfileCard() {
+  const profile = useStore((s) => s.profile);
+  const instance = useStore((s) => s.instance);
+  const online = useStore((s) => s.online);
+  const areaName = useStore((s) => s.areaName);
+  const nearby = useStore((s) => s.nearby);
+  const [open, setOpen] = useState(false);
+  const [invite, setInvite] = useState(false);
+  return (
+    <div className="pointer-events-auto absolute left-3 top-3 z-20 w-[210px]">
+      {invite && <InvitePanel instance={instance} onClose={() => setInvite(false)} />}
+      <div className="px-panel-dark flex items-center gap-2 p-2">
+        <div className="grid h-12 w-10 place-items-center overflow-hidden bg-maroon-800">
+          <AvatarCanvas avatar={profile.avatar} scale={2} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-display text-[11px] text-mustard-400">{profile.name}</div>
+          <div className="truncate text-[13px] text-cream-100">{areaName}</div>
+          <div className="flex items-center gap-2">
+            <button className="flex items-center gap-1 text-[12px] text-cream-200/80 hover:text-cream-50" onClick={() => setOpen(!open)} aria-expanded={open}>
+              <PixelIcon name="people" size={12} /> {online} online · {instance?.replace('campus-', '#')} {open ? '▴' : '▾'}
+            </button>
+            <button className="bg-mustard-500 px-1.5 font-display text-[9px] uppercase leading-[16px] text-ink-900 hover:bg-mustard-400" onClick={() => setInvite(true)}>
+              Invite
+            </button>
+          </div>
+        </div>
+      </div>
+      {open && (
+        <div className="px-panel-dark mt-2 p-2">
+          <div className="mb-1 font-display text-[9px] uppercase tracking-widest text-cream-200/70">Nearby</div>
+          {nearby.length === 0 ? (
+            <div className="text-[13px] text-cream-200/70">Nobody close by. Go explore!</div>
+          ) : (
+            nearby.map((n) => (
+              <div key={n.id} className={`flex items-center gap-2 py-0.5 text-[14px] ${n.npc ? 'text-cream-200/70' : ''}`}>
+                <span className={`h-2 w-2 ${n.npc ? 'bg-[#9aa3ad]' : 'bg-[#6fae4f]'}`} /> {n.name}
+                {n.npc && <span className="font-display text-[8px] uppercase tracking-wider text-[#a9c7e8]">npc</span>}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ invite
+
+function InvitePanel({ instance, onClose }: { instance: string | null; onClose: () => void }) {
+  const [lan, setLan] = useState<string[] | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  useEffect(() => {
+    fetch('/api/invite')
+      .then((r) => r.json())
+      .then((d) => setLan(d.lan ?? []))
+      .catch(() => setLan([]));
+  }, []);
+  const q = instance ? `/?campus=${encodeURIComponent(instance)}` : '/';
+  const port = location.port ? `:${location.port}` : '';
+  const links = local ? (lan ?? []).map((ip) => `${location.protocol}//${ip}${port}${q}`) : [`${location.origin}${q}`];
+  const copy = async (l: string) => {
+    try {
+      await navigator.clipboard.writeText(l);
+      setCopied(l);
+    } catch {
+      setCopied(null);
+    }
+  };
+  return (
+    <Modal title="Invite a friend" onClose={onClose} wide>
+      <div className="space-y-3 text-[15px]">
+        <p>Send this link. Your friend joins <b>your</b> campus ({instance?.replace('campus-', 'Campus #')}), so you'll see each other.</p>
+        {lan === null && <p className="text-ink-700">Finding your network address…</p>}
+        {links.map((l) => (
+          <div key={l} className="flex items-center gap-2">
+            <input readOnly value={l} className="px-input flex-1 text-[13px]" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.stopPropagation()} />
+            <button className="px-btn gold px-3 py-1 text-[10px]" onClick={() => copy(l)}>
+              {copied === l ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        ))}
+        {local && lan !== null && lan.length === 0 && <p className="text-maroon-700">No network connection found. Connect to Wi-Fi to invite friends.</p>}
+        {local && (
+          <p className="rounded bg-cream-200/70 p-2 text-[13px] leading-snug">
+            This game is running on your computer, so the link only works for friends on the <b>same Wi-Fi</b>. Networks that isolate devices (many office and guest networks) block it. For friends anywhere, the game needs to be hosted online.
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ top-right: clock / weather / buttons
+
+function Clock({ onClick }: { onClick: () => void }) {
+  const world = useStore((s) => s.world);
+  const area = useStore((s) => s.area);
+  const [, force] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => force((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!world) return null;
+  const hour = hourAt(world, Date.now());
+  const period = periodOf(hour);
+  const icon = period === 'night' ? 'moon' : world.weather === 'sunny' ? 'sun' : world.weather;
+  const weatherLabel = { sunny: 'Sunny', cloudy: 'Cloudy', rain: 'Rain', storm: 'Heavy rain' }[world.weather];
+  return (
+    <button className="px-panel-dark flex items-center gap-3 px-3 py-2 text-left hover:bg-maroon-800" title="Change weather / time of day" onClick={onClick} aria-label="Change weather and time of day">
+      <PixelIcon name={icon} size={24} />
+      <div className="leading-tight">
+        <div className="font-display text-[12px] text-cream-50">{formatHour(hour)}</div>
+        <div className="text-[12px] capitalize text-cream-200/80">
+          {period} · {area === 'campus' ? weatherLabel : 'Indoors'}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function TopRight() {
+  const score = useStore((s) => s.score);
+  const area = useStore((s) => s.area);
+  const [sky, setSky] = useState(false);
+  return (
+    <div className="pointer-events-auto absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
+      <div className="flex items-start gap-2">
+        <Clock onClick={() => setSky(!sky)} />
+        <button className="px-panel-dark grid h-[46px] w-[46px] place-items-center hover:bg-maroon-800" onClick={() => store.set({ escMenu: true })} aria-label="Menu (Esc)">
+          <PixelIcon name="gear" size={22} />
+        </button>
+      </div>
+      {area === 'campus' && (score[0] > 0 || score[1] > 0) && (
+        <div className="px-panel-dark px-3 py-1 font-display text-[11px]">
+          Ground score {score[0]} – {score[1]}
+        </div>
+      )}
+      {sky && (
+        <div className="px-panel-dark w-[300px] p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-display text-[10px] uppercase tracking-widest text-mustard-400">Campus sky</span>
+            <button className="font-display text-[11px] text-cream-200 hover:text-cream-50" onClick={() => setSky(false)} aria-label="Close">
+              ✕
+            </button>
+          </div>
+          <WorldControls compact />
+        </div>
+      )}
+      <EventCard />
+    </div>
+  );
+}
+
+function EventCard() {
+  const event = useStore((s) => s.event);
+  if (!event) return null;
+  return (
+    <div className="px-panel-dark max-w-[240px] p-2">
+      <div className="flex items-center gap-1 font-display text-[9px] uppercase tracking-widest text-mustard-400">
+        <PixelIcon name="pin" size={12} /> Campus event
+      </div>
+      <div className="text-[15px] leading-tight">{event.title}</div>
+      <div className="text-[12px] text-cream-200/80">@ {event.where}</div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ chat
+
+function ChatBox() {
+  const chat = useStore((s) => s.chat);
+  const focused = useStore((s) => s.chatFocused);
+  const [text, setText] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && document.activeElement !== input.current && !store.get().panel && !store.get().escMenu) {
+        e.preventDefault();
+        setCollapsed(false);
+        input.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [chat, collapsed]);
+
+  const send = () => {
+    if (text.trim()) bus.emit('chat', text);
+    setText('');
+    input.current?.blur();
+  };
+
+  return (
+    <div className="pointer-events-auto absolute bottom-3 left-3 z-20 w-[min(360px,calc(100vw-24px))]">
+      {!collapsed && (
+        <div ref={log} className={`scroll-thin mb-2 max-h-40 overflow-y-auto px-2 py-1 text-[14px] leading-snug ${focused ? 'px-panel-dark' : 'bg-ink-900/45'}`}>
+          {chat.slice(-40).map((m, i) => (
+            <div key={i} className={m.kind === 'system' ? 'text-mustard-400' : m.kind === 'action' ? 'italic text-cream-200/80' : ''}>
+              {m.kind === 'chat' && <span className="font-display text-[10px] text-[#9fd0e8]">{m.name}: </span>}
+              {m.kind === 'action' ? `${m.name} ${m.text}` : m.text}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2">
+        <button className="px-panel-dark grid w-9 place-items-center" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle chat log">
+          <PixelIcon name="chat" size={16} />
+        </button>
+        <input
+          ref={input}
+          className="px-input flex-1 py-1.5 text-[14px]"
+          placeholder="Press Enter to chat with people nearby…"
+          value={text}
+          maxLength={140}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={() => store.set({ chatFocused: true })}
+          onBlur={() => store.set({ chatFocused: false })}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') send();
+            if (e.key === 'Escape') {
+              setText('');
+              input.current?.blur();
+            }
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ emote bar
+
+const emoteUrls: Record<string, string> = {};
+function emoteUrl(e: Emote) {
+  return (emoteUrls[e] ??= emoteBubble(e).toDataURL());
+}
+
+function EmoteBar() {
+  return (
+    <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 gap-1 md:flex">
+      {EMOTES.map((e, i) => (
+        <button key={e} className="px-panel-dark group relative grid h-10 w-10 place-items-center hover:bg-maroon-800" onClick={() => bus.emit('emote', e)} aria-label={`Emote ${e} (${i + 1})`} title={`${e} (${i + 1})`}>
+          <img src={emoteUrl(e)} alt="" width={27} height={30} style={{ imageRendering: 'pixelated' }} />
+          <span className="absolute -top-1 right-0.5 font-display text-[8px] text-cream-200/70">{i + 1}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ toasts / banner / prompt
+
+function Toasts() {
+  const toasts = useStore((s) => s.toasts);
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-16 z-30 flex -translate-x-1/2 flex-col items-center gap-2">
+      {toasts.map((t) => (
+        <div key={t.id} className="toast-in px-panel max-w-[min(440px,90vw)] px-4 py-2 text-center text-[15px]">
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Banner() {
+  const banner = useStore((s) => s.banner);
+  if (!banner) return null;
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-[22%] z-10 -translate-x-1/2 text-center">
+      <div className="toast-in font-display text-2xl text-cream-50 drop-shadow-[3px_3px_0_#2a2230] sm:text-3xl">{banner}</div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ panels (canteen menu, notice board, messages)
+
+function MenuPanel({ objectId, menuId }: { objectId: string; menuId: string }) {
+  const menu = MENUS[menuId] ?? MENUS.canteen;
+  const close = () => store.set({ panel: null });
+  return (
+    <Modal title={menu.title} onClose={close}>
+      <div className="grid gap-2">
+        {menu.items.map((item) => (
+          <button key={item.id} className="flex items-center justify-between bg-cream-100 px-3 py-2 text-left text-[16px] shadow-[inset_0_-3px_0_#e3d6b4] hover:bg-cream-200" onClick={() => bus.emit('order', { objectId, itemId: item.id })}>
+            <span>{item.name}</span>
+            <span className="font-display text-[11px] text-maroon-700">{item.price ? `₹${item.price}` : 'Included'}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-[12px] text-ink-700">Prices are just for fun — no real money involved.</p>
+    </Modal>
+  );
+}
+
+function NoticePanel() {
+  const notices = useStore((s) => s.notices);
+  const [text, setText] = useState('');
+  const close = () => store.set({ panel: null });
+  return (
+    <Modal title="Notice board" onClose={close} wide>
+      <div className="space-y-2">
+        {notices.map((n) => (
+          <div key={n.id} className="bg-[#f2e28a] p-2 text-[15px] shadow-[3px_3px_0_#2a2230]">
+            <div>{n.text}</div>
+            <div className="mt-1 text-right font-display text-[9px] text-ink-700">
+              — {n.author}, {new Date(n.at).toLocaleDateString()}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2">
+        <input className="px-input flex-1 text-[14px]" placeholder="Pin a notice (shared with everyone)" value={text} maxLength={160} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+        <button
+          className="px-btn px-3 text-[10px]"
+          onClick={() => {
+            if (text.trim()) bus.emit('postNotice', text.trim());
+            setText('');
+          }}
+        >
+          Pin
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function Panels() {
+  const panel = useStore((s) => s.panel);
+  if (!panel) return null;
+  if (panel.kind === 'menu') return <MenuPanel objectId={panel.objectId} menuId={panel.menuId} />;
+  if (panel.kind === 'notice') return <NoticePanel />;
+  return (
+    <Modal title={panel.title} onClose={() => store.set({ panel: null })}>
+      <p className="text-[17px] leading-snug">{panel.text}</p>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ escape menu
+
+function EscMenu() {
+  const open = useStore((s) => s.escMenu);
+  const [view, setView] = useState<'main' | 'settings' | 'avatar'>('main');
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const s = store.get();
+      if (s.chatFocused) return;
+      if (s.panel) return store.set({ panel: null });
+      store.set({ escMenu: !s.escMenu });
+      setView('main');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  if (!open) return null;
+  const close = () => {
+    store.set({ escMenu: false });
+    setView('main');
+  };
+  if (view === 'avatar')
+    return (
+      <div className="pointer-events-auto fixed inset-0 z-50 overflow-y-auto bg-ink-900/80">
+        <AvatarEditor inGame onDone={close} />
+      </div>
+    );
+  return (
+    <Modal title={view === 'settings' ? 'Settings' : 'Paused'} onClose={close}>
+      {view === 'settings' ? (
+        <>
+          <SettingsPanel />
+          <button className="px-btn alt mt-4 w-full text-[11px]" onClick={() => setView('main')}>
+            Back
+          </button>
+        </>
+      ) : (
+        <div className="grid gap-4 py-2">
+          <button className="px-btn gold" onClick={close}>
+            Resume
+          </button>
+          <button className="px-btn alt" onClick={() => setView('avatar')}>
+            Customize avatar
+          </button>
+          <button className="px-btn alt" onClick={() => setView('settings')}>
+            Settings
+          </button>
+          <button
+            className="px-btn"
+            onClick={() => {
+              store.set({ escMenu: false });
+              window.dispatchEvent(new Event('nsut:leave'));
+            }}
+          >
+            Leave campus
+          </button>
+          <p className="text-center text-[12px] text-ink-700">The world keeps going while this menu is open.</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ root
+
+export function HUD() {
+  const campus = useState(() => buildCampus())[0];
+  const area = useStore((s) => s.area);
+  return (
+    <div className="pointer-events-none absolute inset-0 font-pixel">
+      <ProfileCard />
+      <TopRight />
+      <Toasts />
+      <Banner />
+      <ChatBox />
+      <EmoteBar />
+      {area === 'campus' && <Minimap map={campus} />}
+      <TouchControls />
+      <Panels />
+      <EscMenu />
+    </div>
+  );
+}

@@ -1,0 +1,94 @@
+export type Dir = 'down' | 'left' | 'right' | 'up';
+
+export interface VehicleSpawn {
+  kind: 'cycle' | 'scooter' | 'car';
+  x: number;
+  y: number;
+  dir: Dir;
+  style: string;
+}
+
+export type InteractKind =
+  | 'door'
+  | 'exit'
+  | 'sit'
+  | 'menu'
+  | 'notice'
+  | 'read'
+  | 'atm'
+  | 'cooler'
+  | 'bookshelf'
+  | 'computer'
+  | 'message'
+  | 'vehicle'
+  | 'ball';
+
+/** A seat a player can occupy. Coordinates are world px (feet point). */
+export interface Seat {
+  x: number;
+  y: number;
+  dir: Dir;
+  /** Where the player is placed when they stand up. */
+  standX: number;
+  standY: number;
+}
+
+/**
+ * Any placed thing in an area: buildings, props, furniture, trees.
+ * Footprint (x, y, w, h) is in tiles. Art may extend beyond the footprint
+ * (tree canopies, building roofs) — that is purely a client concern.
+ */
+export interface MapObject {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  solid: boolean;
+  name?: string;
+  interact?: InteractKind;
+  /** door: target area id. menu: menu id. */
+  target?: string;
+  seats?: Seat[];
+  /** Building facade style / prop colour variant. */
+  style?: string;
+  /** Door column offset (tiles) for buildings. */
+  doorDx?: number;
+  /** Text payload for signs / messages. */
+  text?: string;
+  /** Emits light at night. */
+  light?: boolean;
+  /**
+   * Whether the placement has been verified against the real NSUT campus.
+   * Unverified items are approximations and must be checked against the
+   * official campus map before being presented as accurate.
+   */
+  verified?: boolean;
+  note?: string;
+  /** Render a facade name plate (buildings). */
+  label?: boolean;
+  /** Provenance of a building footprint. */
+  source?: 'osm' | 'osm-point' | 'manual' | 'placeholder';
+}
+
+export interface AreaMap {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  /** Terrain id per tile (row-major). */
+  terrain: Uint8Array;
+  /** 1 = blocked for walking (terrain + solid objects). */
+  solid: Uint8Array;
+  objects: MapObject[];
+  /** Default spawn (px, feet point). */
+  spawn: { x: number; y: number };
+  indoor: boolean;
+  /** For interiors: where the exit leads. */
+  exit?: { area: string; x: number; y: number };
+  /** Football field bounds in px (campus only). */
+  field?: { x: number; y: number; w: number; h: number; goals: { x: number; y: number; w: number; h: number }[] };
+  /** Spots where shared vehicles spawn (px; feet/rear-axle point). */
+  vehicleSpawns: VehicleSpawn[];
+}

@@ -1,0 +1,672 @@
+import type { Server, Socket } from 'socket.io';
+import {
+  ATM_LINES,
+  BOOKS,
+  CAMPUS_EVENTS,
+  LANDMARKS,
+  CHAT_MAX_LEN,
+  CHAT_RADIUS,
+  COMPUTER_LINES,
+  VEHICLES,
+  bodyBlocked,
+  exitSpot,
+  hitsParked,
+  vehicleBox,
+  FEET_H,
+  FEET_W,
+  HOUR_RATE,
+  INTERACT_RANGE,
+  RECONNECT_GRACE_MS,
+  TILE,
+  WALK_SPEED,
+  RUN_SPEED,
+  WEATHERS,
+  distToObject,
+  doorRect,
+  findMenuItem,
+  findObject,
+  getArea,
+  isBlocked,
+  nearestFree,
+  type AreaMap,
+  type AvatarConfig,
+  type BallState,
+  type CampusEvent,
+  type ChatMsg,
+  type ClientToServer,
+  type VehicleState,
+  type Dir,
+  type Emote,
+  type InteractRequest,
+  type InteractResponse,
+  type ItemIcon,
+  type PlayerInfo,
+  type PlayerState,
+  type ServerToClient,
+  type Weather,
+  type Species,
+  type WorldState,
+} from '@nsut/shared';
+import { NoticeStore } from './notices';
+import { NpcDirector, npcLimits } from './npcs';
+import { AnimalDirector } from './animals';
+import { Kalki } from './kalki';
+import { RateLimiter } from './rate';
+
+type IO = Server<ClientToServer, ServerToClient>;
+type Sock = Socket<ClientToServer, ServerToClient>;
+
+export interface ServerPlayer extends PlayerState {
+  name: string;
+  avatar: AvatarConfig;
+  area: string;
+  token: string;
+  socketId: string | null;
+  lastMoveAt: number;
+  /** Remaining movement distance allowance (px). */
+  moveBudget: number;
+  heldUntil: number;
+  disconnectedAt: number | null;
+  userId: string | null;
+  /** Computer-controlled campus character. */
+  npc: boolean;
+  species?: Species;
+  variant?: number;
+  limits: { chat: RateLimiter; emote: RateLimiter; move: RateLimiter; interact: RateLimiter; world: RateLimiter };
+}
+
+const pick = <T>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+
+/** Server-side vehicle: public state plus its home spot for respawning. */
+interface ServerVehicle extends VehicleState {
+  home: { x: number; y: number; dir: Dir };
+  lastUsed: number;
+}
+
+/** Vehicles left away from home this long are returned to their spawn. */
+const VEHICLE_RETURN_MS = 3 * 60_000;
+
+/**
+ * One campus instance: up to INSTANCE_CAPACITY players sharing the same
+ * world clock, weather, cycles, ball and events. Each area (campus or an
+ * interior) is a Socket.IO room `${instance}:${area}`.
+ */
+export class Instance {
+  readonly players = new Map<string, ServerPlayer>();
+  readonly vehicles: ServerVehicle[] = [];
+  ball: BallState;
+  score: [number, number] = [0, 0];
+  lastKicker: string | null = null;
+  world: WorldState;
+  event: CampusEvent | null = null;
+  private nextWeatherAt = 0;
+  private nextEventAt = Date.now() + 45_000;
+  private campus: AreaMap;
+
+  constructor(
+    readonly id: string,
+    private io: IO,
+    private notices: NoticeStore,
+  ) {
+    this.campus = getArea('campus')!;
+    this.world = { hour: 8.5, rate: HOUR_RATE, at: Date.now(), weather: 'sunny' };
+    this.scheduleWeather();
+    this.campus.vehicleSpawns.forEach((s, i) =>
+      this.vehicles.push({ id: `v${i}`, kind: s.kind, style: s.style, x: s.x, y: s.y, dir: s.dir, rider: null, home: { x: s.x, y: s.y, dir: s.dir }, lastUsed: 0 }),
+    );
+    const f = this.campus.field!;
+    this.ball = { x: f.x + f.w / 2, y: f.y + f.h / 2, vx: 0, vy: 0 };
+    this.npcs = new NpcDirector(this);
+    this.npcs.spawn();
+    this.animals = new AnimalDirector(this);
+    this.animals.spawn();
+    this.kalki = new Kalki(this);
+    this.kalki.spawn();
+  }
+
+  readonly npcs: NpcDirector;
+  readonly animals: AnimalDirector;
+  readonly kalki: Kalki;
+  private lastTick = Date.now();
+
+  /** Create an NPC entry in the player table (no socket, never times out). */
+  createNpc(name: string, avatar: AvatarConfig, area: string, x: number, y: number, species?: Species, variant?: number): ServerPlayer {
+    const p: ServerPlayer = {
+      id: `npc${this.players.size}_${Math.random().toString(36).slice(2, 6)}`,
+      name, avatar, area, x, y, dir: 'down', moving: false, seat: null, vehicle: null, held: null, heldUntil: 0,
+      token: '', socketId: null, lastMoveAt: Date.now(), moveBudget: 0, disconnectedAt: null, userId: null, npc: true, species, variant, limits: npcLimits(),
+    };
+    this.players.set(p.id, p);
+    return p;
+  }
+
+  isSeatTaken(key: string) {
+    return this.seatTaken(key);
+  }
+
+  room(area: string) {
+    return `${this.id}:${area}`;
+  }
+
+  get activeCount() {
+    let n = 0;
+    for (const p of this.players.values()) if (!p.disconnectedAt && !p.npc) n++;
+    return n;
+  }
+
+  // ---------------------------------------------------------------- join
+
+  addPlayer(p: ServerPlayer, socket: Sock) {
+    this.players.set(p.id, p);
+    this.attach(p, socket);
+    this.broadcastOnline();
+  }
+
+  attach(p: ServerPlayer, socket: Sock) {
+    p.socketId = socket.id;
+    p.disconnectedAt = null;
+    socket.join(this.room(p.area));
+    socket.to(this.room(p.area)).emit('roster', { add: [this.info(p)] });
+  }
+
+  detach(p: ServerPlayer) {
+    p.socketId = null;
+    p.disconnectedAt = Date.now();
+    this.standUp(p);
+    this.dismount(p);
+  }
+
+  removePlayer(p: ServerPlayer) {
+    this.dismount(p);
+    this.players.delete(p.id);
+    this.io.to(this.room(p.area)).emit('roster', { remove: [p.id] });
+    this.broadcastOnline();
+  }
+
+  info(p: ServerPlayer): PlayerInfo {
+    if (!p.npc) return { id: p.id, name: p.name, avatar: p.avatar };
+    return p.species ? { id: p.id, name: p.name, avatar: p.avatar, npc: true, species: p.species, variant: p.variant } : { id: p.id, name: p.name, avatar: p.avatar, npc: true };
+  }
+
+  rosterFor(area: string) {
+    return [...this.players.values()].filter((p) => p.area === area && !p.disconnectedAt).map((p) => this.info(p));
+  }
+
+  broadcastOnline() {
+    for (const p of this.players.values()) if (p.socketId) this.io.to(p.socketId).emit('online', this.activeCount);
+  }
+
+  // ---------------------------------------------------------------- movement
+
+  /**
+   * Validate a client-reported position. The client predicts movement for
+   * responsiveness; the server checks speed, collisions and state and sends
+   * a correction if anything is off.
+   */
+  handleMove(p: ServerPlayer, x: number, y: number, dir: Dir, moving: boolean, running = false) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!['down', 'up', 'left', 'right'].includes(dir)) return;
+    const now = Date.now();
+    const map = getArea(p.area)!;
+    if (p.seat) {
+      // Sitting players can only change facing; any move means they stood up.
+      if (Math.hypot(x - p.x, y - p.y) > 2) this.standUp(p);
+      else return;
+    }
+    // Distance budget: refills at 1.25x the allowed speed, capped to a short
+    // burst, so network jitter is tolerated but sustained speed hacks are not.
+    const dt = Math.min(1000, now - p.lastMoveAt) / 1000;
+    const veh = p.vehicle ? this.vehicles.find((v) => v.id === p.vehicle) ?? null : null;
+    const speed = veh ? VEHICLES[veh.kind].speed : running ? RUN_SPEED : WALK_SPEED;
+    p.moveBudget = Math.min(speed * 0.6, p.moveBudget + speed * 1.25 * dt);
+    const dist = Math.hypot(x - p.x, y - p.y);
+    p.lastMoveAt = now;
+    // Collision uses the body's real shape: feet for walkers, the vehicle's
+    // box (and road-only rule for cars), plus parked cars as obstacles.
+    const parked = p.area === 'campus' ? this.vehicles : [];
+    const trapped = !veh && hitsParked(parked, p.x, p.y, FEET_W, FEET_H);
+    const blocked = bodyBlocked(map, trapped ? [] : parked, veh?.kind ?? null, dir, x, y, veh?.id);
+    if (dist > p.moveBudget + 1 || blocked) {
+      this.correct(p);
+      return;
+    }
+    p.moveBudget -= dist;
+    p.x = x;
+    p.y = y;
+    p.dir = dir;
+    p.moving = moving;
+    p.running = running && moving && !veh;
+    p.lastMoveAt = now;
+    if (veh) {
+      veh.x = x;
+      veh.y = y;
+      veh.dir = dir;
+      veh.lastUsed = now;
+    }
+    if (p.area === 'campus') this.dribble(p);
+  }
+
+  correct(p: ServerPlayer) {
+    if (p.socketId) this.io.to(p.socketId).emit('correct', { x: p.x, y: p.y, area: p.area });
+  }
+
+  // ---------------------------------------------------------------- doors
+
+  useDoor(p: ServerPlayer, doorId: string, socket: Sock) {
+    const map = getArea(p.area)!;
+    const door = findObject(map, doorId);
+    if (!door) return { ok: false, error: 'No door here.' };
+    if (p.vehicle) return { ok: false, error: 'Park your vehicle before going inside.' };
+    let targetArea: string, tx: number, ty: number;
+    let tdir: Dir = 'down';
+    if (door.interact === 'door' && door.target) {
+      const r = doorRect(door);
+      if (distToObject(r, p.x, p.y) > INTERACT_RANGE + 6) return { ok: false, error: 'Move closer to the door.' };
+      const inner = getArea(door.target);
+      if (!inner) return { ok: false, error: 'This building is closed.' };
+      targetArea = inner.id;
+      tx = inner.spawn.x;
+      ty = inner.spawn.y;
+      tdir = 'up';
+    } else if (door.interact === 'exit' && map.exit) {
+      if (distToObject(door, p.x, p.y) > INTERACT_RANGE + 6) return { ok: false, error: 'Move closer to the exit.' };
+      targetArea = map.exit.area;
+      tx = map.exit.x;
+      ty = map.exit.y;
+    } else {
+      return { ok: false, error: 'That is not a door.' };
+    }
+    this.standUp(p);
+    socket.leave(this.room(p.area));
+    this.io.to(this.room(p.area)).emit('roster', { remove: [p.id] });
+    p.area = targetArea;
+    const free = nearestFree(getArea(targetArea)!, tx, ty);
+    p.x = free.x;
+    p.y = free.y;
+    p.dir = tdir;
+    p.moving = false;
+    p.lastMoveAt = Date.now();
+    socket.join(this.room(p.area));
+    socket.to(this.room(p.area)).emit('roster', { add: [this.info(p)] });
+    return { ok: true, area: p.area, x: p.x, y: p.y, dir: p.dir, roster: this.rosterFor(p.area).filter((r) => r.id !== p.id) };
+  }
+
+  // ---------------------------------------------------------------- interactions
+
+  private seatTaken(key: string) {
+    for (const q of this.players.values()) if (q.seat === key) return true;
+    return false;
+  }
+
+  standUp(p: ServerPlayer) {
+    if (!p.seat) return;
+    const [objId, idx] = p.seat.split('#');
+    const obj = findObject(getArea(p.area)!, objId);
+    const seat = obj?.seats?.[Number(idx)];
+    if (seat) {
+      p.x = seat.standX;
+      p.y = seat.standY;
+    }
+    p.seat = null;
+    p.lastMoveAt = Date.now();
+  }
+
+  /**
+   * Leave the current vehicle. Cars park where they are and the driver steps
+   * out beside them; with `force` (disconnects) the driver is placed even if
+   * there is no clean exit spot.
+   */
+  dismount(p: ServerPlayer, force = true): boolean {
+    if (!p.vehicle) return true;
+    const v = this.vehicles.find((v) => v.id === p.vehicle);
+    if (!v) {
+      p.vehicle = null;
+      return true;
+    }
+    if (v.kind === 'car') {
+      const spot = exitSpot(getArea(p.area)!, this.vehicles.filter((o) => o.id !== v.id).concat({ ...v, rider: null }), v);
+      if (!spot && !force) return false;
+      const s = spot ?? { x: v.x, y: v.y + 12 };
+      p.x = s.x;
+      p.y = s.y;
+    }
+    v.rider = null;
+    v.lastUsed = Date.now();
+    p.vehicle = null;
+    p.lastMoveAt = Date.now();
+    p.moveBudget = 0;
+    return true;
+  }
+
+  private hold(p: ServerPlayer, icon: ItemIcon, ms = 8000) {
+    p.held = icon;
+    p.heldUntil = Date.now() + ms;
+  }
+
+  interact(p: ServerPlayer, req: InteractRequest): InteractResponse {
+    const map = getArea(p.area)!;
+
+    // Shared vehicles live outside the static map.
+    if (/^v\d+$/.test(req.objectId)) return this.vehicleInteract(p, req.objectId);
+    if (req.objectId === 'ball') {
+      this.kick(p);
+      return { ok: true };
+    }
+
+    const animal = this.players.get(req.objectId);
+    if (animal?.species && animal.area === p.area) return this.animals.interact(p, animal);
+
+    const obj = findObject(map, req.objectId);
+    if (!obj) return { ok: false, error: 'Nothing there.' };
+    if (distToObject(obj, p.x, p.y) > INTERACT_RANGE + 8) return { ok: false, error: 'Too far away.' };
+
+    // Seating (benches, desks, tables, sofas, computers)
+    if (obj.seats && (obj.interact === 'sit' || (obj.interact === 'computer' && req.action !== 'use'))) {
+      if (p.vehicle) return { ok: false, error: 'Park your vehicle first.' };
+      let best = -1,
+        bestD = Infinity;
+      obj.seats.forEach((s, i) => {
+        if (req.seat !== undefined && req.seat !== i) return;
+        if (this.seatTaken(`${obj.id}#${i}`)) return;
+        const d = Math.hypot(s.x - p.x, s.y - p.y);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      });
+      if (best < 0) return { ok: false, error: 'All seats are taken.' };
+      const s = obj.seats[best];
+      this.standUp(p);
+      p.seat = `${obj.id}#${best}`;
+      p.x = s.x;
+      p.y = s.y;
+      p.dir = s.dir;
+      p.moving = false;
+      const msg = obj.interact === 'computer' ? pick(COMPUTER_LINES) : undefined;
+      return { ok: true, x: s.x, y: s.y, dir: s.dir, message: msg };
+    }
+
+    switch (obj.interact) {
+      case 'menu': {
+        const menuId = obj.target ?? 'canteen';
+        if (!req.action) return { ok: true };
+        const item = findMenuItem(menuId, req.action);
+        if (!item) return { ok: false, error: 'Not on the menu.' };
+        this.hold(p, item.icon);
+        this.action(p, `${item.verb === 'eat' ? 'grabs' : 'orders'} ${item.name}`);
+        return { ok: true, message: `You got ${item.name}${item.price ? ` for ₹${item.price}` : ''}. Enjoy!` };
+      }
+      case 'cooler':
+        this.hold(p, 'water', 5000);
+        return { ok: true, message: 'Ahh, cold water. Delhi heat defeated (for now).' };
+      case 'atm':
+        return { ok: true, message: pick(ATM_LINES) };
+      case 'bookshelf':
+        return { ok: true, message: `You pull out: ${pick(BOOKS)}` };
+      case 'read':
+      case 'message':
+        return { ok: true, message: obj.text ?? `${obj.name ?? 'It'} — nothing written here.` };
+      case 'notice':
+        return { ok: true };
+      default:
+        return { ok: false, error: 'Nothing happens.' };
+    }
+  }
+
+  private vehicleInteract(p: ServerPlayer, id: string): InteractResponse {
+    const v = this.vehicles.find((v) => v.id === id);
+    if (!v || p.area !== 'campus') return { ok: false, error: 'Nothing to ride here.' };
+    const name = VEHICLES[v.kind].name;
+    if (p.vehicle === id) {
+      if (!this.dismount(p, false)) return { ok: false, error: 'No room to get out here — move a bit.' };
+      return { ok: true, x: p.x, y: p.y, dir: p.dir, message: `You park the ${name}.` };
+    }
+    if (v.rider) return { ok: false, error: `Someone is already using that ${name}.` };
+    if (p.vehicle) return { ok: false, error: 'Park your current vehicle first.' };
+    if (p.seat) return { ok: false, error: 'Stand up first.' };
+    const b = vehicleBox(v.kind, v.dir);
+    const reach = distToObject({ x: (v.x - b.w / 2) / TILE, y: (v.y - b.h) / TILE, w: b.w / TILE, h: b.h / TILE }, p.x, p.y);
+    if (reach > 22) return { ok: false, error: 'Too far away.' };
+    v.rider = p.id;
+    v.lastUsed = Date.now();
+    p.vehicle = id;
+    p.x = v.x;
+    p.y = v.y;
+    p.dir = v.dir;
+    p.moveBudget = 0;
+    p.lastMoveAt = Date.now();
+    const hint = v.kind === 'car' ? 'Engine on. Cars stay on roads. H to honk, E to park.' : v.kind === 'scooter' ? 'Scooter started. H to honk, E to park.' : 'Ring ring! H for the bell, E to park.';
+    return { ok: true, x: v.x, y: v.y, dir: v.dir, message: hint };
+  }
+
+  honk(p: ServerPlayer) {
+    const v = p.vehicle ? this.vehicles.find((v) => v.id === p.vehicle) : null;
+    if (!v) return;
+    this.io.to(this.room(p.area)).emit('honk', { id: p.id, kind: v.kind });
+  }
+
+  /** Return vehicles abandoned away from home once their spot is clear. */
+  private returnVehicles(now: number) {
+    for (const v of this.vehicles) {
+      if (v.rider || now - v.lastUsed < VEHICLE_RETURN_MS) continue;
+      if (Math.hypot(v.x - v.home.x, v.y - v.home.y) < 4 && v.dir === v.home.dir) continue;
+      const others = this.vehicles.filter((o) => o.id !== v.id);
+      const b = vehicleBox(v.kind, v.home.dir);
+      if (hitsParked(others, v.home.x, v.home.y, b.w, b.h)) continue;
+      let occupied = false;
+      for (const q of this.players.values()) if (q.area === 'campus' && Math.abs(q.x - v.home.x) < b.w / 2 + 6 && q.y > v.home.y - b.h - 4 && q.y < v.home.y + 6) occupied = true;
+      if (occupied) continue;
+      v.x = v.home.x;
+      v.y = v.home.y;
+      v.dir = v.home.dir;
+      v.lastUsed = now;
+    }
+  }
+
+  // ---------------------------------------------------------------- football
+
+  private dribble(p: ServerPlayer) {
+    const dx = this.ball.x - p.x,
+      dy = this.ball.y - (p.y - 3);
+    const d = Math.hypot(dx, dy);
+    if (d < 9 && d > 0.01) {
+      const push = p.vehicle ? 160 : 90;
+      this.ball.vx = (dx / d) * push;
+      this.ball.vy = (dy / d) * push;
+      this.lastKicker = p.name;
+    }
+  }
+
+  kick(p: ServerPlayer) {
+    if (p.area !== 'campus') return;
+    const dx = this.ball.x - p.x,
+      dy = this.ball.y - (p.y - 3);
+    const d = Math.hypot(dx, dy);
+    if (d > 26) return;
+    const dirV = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[p.dir];
+    const nx = d > 0.01 ? dx / d : dirV[0],
+      ny = d > 0.01 ? dy / d : dirV[1];
+    this.ball.vx = (nx * 0.5 + dirV[0] * 0.5) * 300;
+    this.ball.vy = (ny * 0.5 + dirV[1] * 0.5) * 300;
+    this.lastKicker = p.name;
+  }
+
+  stepBall(dt: number) {
+    const f = this.campus.field!;
+    const b = this.ball;
+    if (Math.abs(b.vx) < 1 && Math.abs(b.vy) < 1) {
+      b.vx = b.vy = 0;
+      return;
+    }
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    const decay = Math.pow(0.35, dt);
+    b.vx *= decay;
+    b.vy *= decay;
+    // Goals
+    for (let side = 0; side < f.goals.length; side++) {
+      const g = f.goals[side];
+      if (b.x >= g.x && b.x <= g.x + g.w && b.y >= g.y && b.y <= g.y + g.h) {
+        this.score[side === 0 ? 1 : 0]++;
+        this.io.to(this.room('campus')).emit('goal', { scorer: this.lastKicker, side, score: this.score });
+        this.systemChat('campus', `GOAL! ${this.lastKicker ?? 'Someone'} scores. ${this.score[0]} – ${this.score[1]}`);
+        b.x = f.x + f.w / 2;
+        b.y = f.y + f.h / 2;
+        b.vx = b.vy = 0;
+        return;
+      }
+    }
+    const r = 4;
+    if (b.x < f.x + r) (b.x = f.x + r), (b.vx = Math.abs(b.vx) * 0.6);
+    if (b.x > f.x + f.w - r) (b.x = f.x + f.w - r), (b.vx = -Math.abs(b.vx) * 0.6);
+    if (b.y < f.y + r) (b.y = f.y + r), (b.vy = Math.abs(b.vy) * 0.6);
+    if (b.y > f.y + f.h - r) (b.y = f.y + f.h - r), (b.vy = -Math.abs(b.vy) * 0.6);
+  }
+
+  // ---------------------------------------------------------------- social
+
+  chat(p: ServerPlayer, raw: string) {
+    const text = sanitizeText(raw, CHAT_MAX_LEN);
+    if (!text) return;
+    const msg: ChatMsg = { id: p.id, name: p.name, text, t: Date.now(), kind: 'chat' };
+    // Proximity chat: only players in the same area and within range.
+    const map = getArea(p.area)!;
+    const radius = map.indoor ? Infinity : CHAT_RADIUS;
+    for (const q of this.players.values()) {
+      if (!q.socketId || q.area !== p.area) continue;
+      if (Math.hypot(q.x - p.x, q.y - p.y) <= radius) this.io.to(q.socketId).emit('chat', msg);
+    }
+    if (!p.npc) {
+      this.npcs.onChat(p, text);
+      this.kalki.onChat(p, text);
+    }
+  }
+
+  /** Speech bubble only (no chat log) — used for animal sounds. */
+  say(p: ServerPlayer, text: string, sound?: Species) {
+    for (const q of this.players.values()) {
+      if (!q.socketId || q.area !== p.area) continue;
+      if (Math.hypot(q.x - p.x, q.y - p.y) <= CHAT_RADIUS) this.io.to(q.socketId).emit('say', { id: p.id, text, sound });
+    }
+  }
+
+  action(p: ServerPlayer, text: string) {
+    const msg: ChatMsg = { id: p.id, name: p.name, text, t: Date.now(), kind: 'action' };
+    for (const q of this.players.values()) {
+      if (!q.socketId || q.area !== p.area) continue;
+      if (Math.hypot(q.x - p.x, q.y - p.y) <= CHAT_RADIUS) this.io.to(q.socketId).emit('chat', msg);
+    }
+  }
+
+  systemChat(area: string | null, text: string) {
+    const msg: ChatMsg = { id: 'system', name: 'NSUT', text, t: Date.now(), kind: 'system' };
+    if (area) this.io.to(this.room(area)).emit('chat', msg);
+    else for (const p of this.players.values()) if (p.socketId) this.io.to(p.socketId).emit('chat', msg);
+  }
+
+  emote(p: ServerPlayer, e: Emote) {
+    this.io.to(this.room(p.area)).emit('emote', { id: p.id, emote: e });
+  }
+
+  // ---------------------------------------------------------------- environment
+
+  private scheduleWeather() {
+    this.nextWeatherAt = Date.now() + (3 + Math.random() * 4) * 60_000;
+  }
+
+  setWorld(hour?: number, weather?: Weather) {
+    const now = Date.now();
+    const cur = ((this.world.hour + (now - this.world.at) * this.world.rate) % 24 + 24) % 24;
+    this.world = { hour: hour ?? cur, rate: HOUR_RATE, at: now, weather: weather ?? this.world.weather };
+    this.io.to(this.allRooms()).emit('world', this.world);
+  }
+
+  private allRooms() {
+    return [...new Set([...this.players.values()].map((p) => this.room(p.area)))];
+  }
+
+  private rollWeather(): Weather {
+    // Markov-ish transitions: weather drifts gradually.
+    const w = this.world.weather;
+    const r = Math.random();
+    const next: Record<Weather, [Weather, number][]> = {
+      sunny: [['sunny', 0.55], ['cloudy', 0.4], ['rain', 0.05]],
+      cloudy: [['sunny', 0.4], ['cloudy', 0.25], ['rain', 0.3], ['storm', 0.05]],
+      rain: [['cloudy', 0.45], ['rain', 0.3], ['storm', 0.2], ['sunny', 0.05]],
+      storm: [['rain', 0.6], ['cloudy', 0.4]],
+    };
+    let acc = 0;
+    for (const [n, p] of next[w]) {
+      acc += p;
+      if (r < acc) return n;
+    }
+    return 'sunny';
+  }
+
+  private rollEvent() {
+    const options = CAMPUS_EVENTS.filter((e) => LANDMARKS[e.anchor]);
+    if (!options.length) return;
+    const def = pick(options);
+    const at = LANDMARKS[def.anchor];
+    this.event = { id: def.id, title: def.title, where: def.where, x: Math.round(at.x), y: Math.round(at.y), endsAt: Date.now() + 3 * 60_000 };
+    this.io.to(this.allRooms()).emit('event', this.event);
+    this.systemChat(null, `Campus event: ${def.title} at ${def.where}! (marked on your mini-map)`);
+  }
+
+  // ---------------------------------------------------------------- tick
+
+  /** Runs at SNAPSHOT_HZ. */
+  tick() {
+    const now = Date.now();
+    const dt = Math.min(250, now - this.lastTick);
+    this.lastTick = now;
+    // NPCs only think while real people are around to see them.
+    if (this.activeCount > 0) {
+      this.npcs.tick(dt, now);
+      this.animals.tick(dt, now);
+      this.kalki.tick(dt, now);
+    }
+    // Expire held items
+    for (const p of this.players.values()) if (p.held && now > p.heldUntil) p.held = null;
+    // Drop ghost sessions after the grace window
+    for (const p of [...this.players.values()]) if (p.disconnectedAt && now - p.disconnectedAt > RECONNECT_GRACE_MS) this.removePlayer(p);
+    this.returnVehicles(now);
+    // Weather / events
+    if (now > this.nextWeatherAt) {
+      this.scheduleWeather();
+      const w = this.rollWeather();
+      if (w !== this.world.weather) this.setWorld(undefined, w);
+    }
+    if (this.event && now > this.event.endsAt) {
+      this.event = null;
+      this.io.to(this.allRooms()).emit('event', null);
+      this.nextEventAt = now + 60_000 + Math.random() * 60_000;
+    }
+    if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
+
+    // Per-area snapshots
+    const byArea = new Map<string, PlayerState[]>();
+    for (const p of this.players.values()) {
+      if (p.disconnectedAt) continue;
+      const list = byArea.get(p.area) ?? [];
+      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, held: p.held, running: p.running || undefined, pose: p.pose ?? undefined });
+      byArea.set(p.area, list);
+    }
+    for (const [area, players] of byArea) {
+      this.io.to(this.room(area)).emit('snapshot', {
+        t: now,
+        players,
+        vehicles: area === 'campus' ? this.vehicles.map(({ id, kind, style, x, y, rider, dir }) => ({ id, kind, style, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, rider, dir })) : [],
+        ball: area === 'campus' ? this.ball : null,
+      });
+    }
+  }
+}
+
+export function sanitizeText(raw: unknown, max: number) {
+  if (typeof raw !== 'string') return '';
+  // Strip control characters and collapse whitespace.
+  return raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+export { WEATHERS, TILE };
