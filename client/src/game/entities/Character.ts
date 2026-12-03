@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { VEHICLES, type Species, type AvatarConfig, type Dir, type Emote, type ItemIcon, type VehicleKind } from '@nsut/shared';
-import { FLIGHT_HEIGHT } from '../systems/MagicView';
 import { vehicleSprite } from '../art/vehicles';
 import { AV_COLS, DIR_ROW, FRAME } from '../art/avatar';
 import { ensureAnimal, ensureAvatar, ensureItemTexture, ensureVehicleTexture } from '../textures';
@@ -54,7 +53,6 @@ export class Character {
   held: ItemIcon | null = null;
   seatDepthBoost = 0;
   running = false;
-  flying = false;
   npc = false;
 
   constructor(
@@ -234,8 +232,8 @@ export class Character {
 
   /** Push position/depth to display objects. */
   sync() {
-    this.root.setPosition(Math.round(this.x), Math.round(this.y) - (this.flying ? FLIGHT_HEIGHT : 0));
-    this.root.setDepth(this.y + (this.flying ? 70_000 : this.passenger ? 10 : this.sitting ? this.seatDepthBoost : 0));
+    this.root.setPosition(Math.round(this.x), Math.round(this.y));
+    this.root.setDepth(this.y + (this.passenger ? 10 : this.sitting ? this.seatDepthBoost : 0));
     if (this.heldImg) this.heldImg.setX(this.dir === 'left' ? -8 : 8).setVisible(this.dir !== 'up');
     this.voiceBadge?.setY(this.labelY - 12).setVisible(this.scene.time.now < this.voiceUntil);
     if (this.bubble) this.bubble.y = this.vehicle ? this.labelY - 9 : this.sitting ? -32 : -36;

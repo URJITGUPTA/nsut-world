@@ -2,7 +2,6 @@ export * from './constants';
 export * from './avatar';
 export * from './content';
 export * from './world';
-export * from './magic';
 export * from './protocol';
 export * from './collision';
 export * from './vehicles';

@@ -2,7 +2,6 @@ import type { AvatarConfig } from './avatar';
 import type { Emote, ItemIcon } from './content';
 import type { Dir } from './maps/types';
 import type { WorldState } from './world';
-import type { MagicAction, MagicFrame, MagicPersonal } from './magic';
 import type { VehicleKind } from './vehicles';
 
 /** Static info about a player (sent on join / area change). */
@@ -35,7 +34,6 @@ export interface PlayerState {
   /** Vehicle id when riding / driving. */
   vehicle: string | null;
   passengerSeat?: number;
-  flying?: boolean;
   /** Item currently held/consumed (shown as an icon). */
   held: ItemIcon | null;
 }
@@ -64,7 +62,6 @@ export interface Snapshot {
   players: PlayerState[];
   vehicles: VehicleState[];
   ball: BallState | null;
-  magic?: MagicFrame;
 }
 
 export interface CampusEvent {
@@ -167,8 +164,6 @@ export interface VoicePeer {
 }
 
 export interface ServerToClient {
-  magicState: (state: MagicPersonal) => void;
-  magicNotice: (text: string) => void;
   voicePeers: (peers: VoicePeer[]) => void;
   voiceFrame: (sender: string, pcm: ArrayBuffer | string) => void;
   snapshot: (s: Snapshot) => void;
@@ -187,7 +182,6 @@ export interface ServerToClient {
 }
 
 export interface ClientToServer {
-  magic: (action: MagicAction) => void;
   voiceEnable: (enabled: boolean, format?: 'base64') => void;
   voiceFrame: (pcm: ArrayBuffer | string) => void;
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;

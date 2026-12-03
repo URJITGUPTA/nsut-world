@@ -16,8 +16,6 @@ import {
   VOICE_FRAME_SAMPLES,
   formatHour,
   getArea,
-  isMagicCampus,
-  type MagicAction,
   nearestFree,
   sanitizeAvatar,
   type ClientToServer,
@@ -94,10 +92,9 @@ function pickInstance(preferred?: string) {
   // Invite links name an instance so friends land on the same campus.
   const wanted = typeof preferred === 'string' ? instances.find((i) => i.id === preferred && i.activeCount < INSTANCE_CAPACITY) : undefined;
   if (wanted) return wanted;
-  const magic = isMagicCampus(preferred);
-  let inst = instances.find((i) => !!i.magic === magic && i.activeCount < INSTANCE_CAPACITY);
+  let inst = instances.find((i) => i.activeCount < INSTANCE_CAPACITY);
   if (!inst) {
-    inst = new Instance(`${magic ? 'magic' : 'campus'}-${instances.filter(i => !!i.magic === magic).length + 1}`, io, notices, magic);
+    inst = new Instance(`campus-${instances.length + 1}`, io, notices);
     instances.push(inst);
     console.log(`[instance] created ${inst.id}`);
   }
@@ -124,7 +121,7 @@ io.on('connection', (socket) => {
 
     // Reconnection: resume a ghost session within the grace window.
     const prev = typeof req?.token === 'string' ? byToken.get(req.token) : undefined;
-    if (prev && !!prev.inst.magic === isMagicCampus(req?.campus) && (!/^(?:magic|campus)-\d+$/.test(req?.campus ?? '') || prev.inst.id === req.campus) && prev.inst.players.has(prev.player.id)) {
+    if (prev && prev.inst.players.has(prev.player.id)) {
       ctx = prev;
       const p = prev.player;
       if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
@@ -135,7 +132,7 @@ io.on('connection', (socket) => {
     } else {
       const inst = pickInstance(req?.campus);
       const map = getArea('campus')!;
-      const spawn = inst.magic?.spawn ?? nearestFree(map, map.spawn.x + (Math.random() * 48 - 24), map.spawn.y + (Math.random() * 32 - 16));
+      const spawn = nearestFree(map, map.spawn.x + (Math.random() * 48 - 24), map.spawn.y + (Math.random() * 32 - 16));
       const token = randomBytes(18).toString('base64url');
       const player: ServerPlayer = {
         id: randomUUID().slice(0, 8),
@@ -188,7 +185,6 @@ io.on('connection', (socket) => {
       event: inst.event,
       online: inst.activeCount,
     });
-    inst.magic?.sendState(p);
   });
 
   const voicePackets = new RateLimiter(5, 28);
@@ -206,13 +202,6 @@ io.on('connection', (socket) => {
     const decoded = typeof pcm === 'string' && pcm.length === Math.ceil(bytes / 3) * 4 ? Buffer.from(pcm, 'base64') : pcm;
     if (!Buffer.isBuffer(decoded) || decoded.length !== bytes) return;
     ctx.inst.relayVoice(ctx.player, decoded);
-  });
-
-  const magicActions = new Set<MagicAction>(['pickup','broom','shield','water','fire','force','wave','lift','patronum']);
-  const magicRate = new RateLimiter(5,5);
-  socket.on('magic', (action) => {
-    if (!ctx || ctx.player.socketId !== socket.id || !magicActions.has(action) || !magicRate.take()) return;
-    ctx.inst.magic?.action(ctx.player,action);
   });
 
   socket.on('move', (m) => {

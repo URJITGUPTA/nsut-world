@@ -8,8 +8,6 @@ import {
   CHAT_RADIUS,
   COMPUTER_LINES,
   VEHICLES,
-  BROOM_SPEED,
-  withinCampus,
   VOICE_RANGE_TILES,
   PASSENGER_CAPACITY,
   passengerOffset,
@@ -57,7 +55,6 @@ import { NpcDirector, npcLimits } from './npcs';
 import { AnimalDirector } from './animals';
 import { Kalki } from './kalki';
 import { RateLimiter } from './rate';
-import { MagicCampus } from './MagicCampus';
 
 type IO = Server<ClientToServer, ServerToClient>;
 type Sock = Socket<ClientToServer, ServerToClient>;
@@ -115,16 +112,14 @@ export class Instance {
   private nextWeatherAt = 0;
   private nextEventAt = Date.now() + 45_000;
   private campus: AreaMap;
-  readonly magic: MagicCampus | null;
 
   constructor(
     readonly id: string,
     private io: IO,
     private notices: NoticeStore,
-    magicMode = false,
   ) {
     this.campus = getArea('campus')!;
-    this.world = { hour: magicMode ? 19 : 8.5, rate: HOUR_RATE, at: Date.now(), weather: 'sunny' };
+    this.world = { hour: 8.5, rate: HOUR_RATE, at: Date.now(), weather: 'sunny' };
     this.scheduleWeather();
     this.campus.vehicleSpawns.forEach((s, i) =>
       this.vehicles.push({ id: `v${i}`, kind: s.kind, style: s.style, x: s.x, y: s.y, dir: s.dir, rider: null, passengers: Array(PASSENGER_CAPACITY[s.kind]).fill(null), home: { x: s.x, y: s.y, dir: s.dir }, lastUsed: 0 }),
@@ -137,7 +132,6 @@ export class Instance {
     this.animals.spawn();
     this.kalki = new Kalki(this);
     this.kalki.spawn();
-    this.magic = magicMode ? new MagicCampus(this,io) : null;
   }
 
   readonly npcs: NpcDirector;
@@ -194,13 +188,11 @@ export class Instance {
     p.disconnectedAt = Date.now();
     this.standUp(p);
     this.dismount(p);
-    this.magic?.disconnect(p);
   }
 
   removePlayer(p: ServerPlayer) {
     this.dismount(p);
     this.players.delete(p.id);
-    this.magic?.remove(p.id);
     this.io.to(this.room(p.area)).emit('roster', { remove: [p.id] });
     this.broadcastOnline();
   }
@@ -240,7 +232,7 @@ export class Instance {
     // burst, so network jitter is tolerated but sustained speed hacks are not.
     const dt = Math.min(1000, now - p.lastMoveAt) / 1000;
     const veh = p.vehicle ? this.vehicles.find((v) => v.id === p.vehicle) ?? null : null;
-    const speed = p.flying ? BROOM_SPEED : veh ? VEHICLES[veh.kind].speed : running ? RUN_SPEED : WALK_SPEED;
+    const speed = veh ? VEHICLES[veh.kind].speed : running ? RUN_SPEED : WALK_SPEED;
     p.moveBudget = Math.min(speed * 0.6, p.moveBudget + speed * 1.25 * dt);
     const dist = Math.hypot(x - p.x, y - p.y);
     p.lastMoveAt = now;
@@ -248,7 +240,7 @@ export class Instance {
     // box (and road-only rule for cars), plus parked cars as obstacles.
     const parked = p.area === 'campus' ? this.vehicles : [];
     const trapped = !veh && hitsParked(parked, p.x, p.y, FEET_W, FEET_H);
-    const blocked = p.flying ? !withinCampus(x,y,map.width,map.height) : bodyBlocked(map, trapped ? [] : parked, veh?.kind ?? null, dir, x, y, veh?.id);
+    const blocked = bodyBlocked(map, trapped ? [] : parked, veh?.kind ?? null, dir, x, y, veh?.id);
     if (dist > p.moveBudget + 1 || blocked) {
       this.correct(p);
       return;
@@ -271,23 +263,11 @@ export class Instance {
         if (passenger) this.syncPassenger(passenger, veh);
       }
     }
-    if (p.area === 'campus' && !p.flying) this.dribble(p);
+    if (p.area === 'campus') this.dribble(p);
   }
 
   correct(p: ServerPlayer) {
     if (p.socketId) this.io.to(p.socketId).emit('correct', { x: p.x, y: p.y, area: p.area });
-  }
-
-  respawnFromMagic(p: ServerPlayer, spawn: { x:number; y:number }) {
-    this.standUp(p);
-    this.dismount(p);
-    p.flying=false;
-    p.moving=false;
-    p.running=false;
-    p.moveBudget=0;
-    p.lastMoveAt=Date.now();
-    Object.assign(p,spawn);
-    this.correct(p);
   }
 
   // ---------------------------------------------------------------- doors
@@ -296,7 +276,6 @@ export class Instance {
     const map = getArea(p.area)!;
     const door = findObject(map, doorId);
     if (!door) return { ok: false, error: 'No door here.' };
-    if (p.flying) return { ok:false, error:'Land your broom before going inside.' };
     if (p.vehicle) return { ok: false, error: 'Park your vehicle before going inside.' };
     let targetArea: string, tx: number, ty: number;
     let tdir: Dir = 'down';
@@ -404,7 +383,6 @@ export class Instance {
   }
 
   interact(p: ServerPlayer, req: InteractRequest): InteractResponse {
-    if (p.flying) return { ok:false, error:'Land first.' };
     const map = getArea(p.area)!;
 
     // Shared vehicles live outside the static map.
@@ -752,14 +730,13 @@ export class Instance {
     if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
 
     this.updateVoicePeers();
-    this.magic?.tick(now,dt);
 
     // Per-area snapshots
     const byArea = new Map<string, PlayerState[]>();
     for (const p of this.players.values()) {
       if (p.disconnectedAt) continue;
       const list = byArea.get(p.area) ?? [];
-      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, flying: p.flying, held: p.held, running: p.running || undefined, pose: p.pose ?? undefined });
+      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held, running: p.running || undefined, pose: p.pose ?? undefined });
       byArea.set(p.area, list);
     }
     for (const [area, players] of byArea) {
@@ -768,7 +745,6 @@ export class Instance {
         players,
         vehicles: area === 'campus' ? this.vehicles.map((v) => ({ id: v.id, kind: v.kind, style: v.style, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, rider: v.rider, dir: v.dir, passengers: v.passengers, moving: this.isVehicleMoving(v) })) : [],
         ball: area === 'campus' ? this.ball : null,
-        magic: this.magic?.frame(area),
       });
     }
   }
