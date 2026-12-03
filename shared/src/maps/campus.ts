@@ -393,7 +393,7 @@ const doorOf = (id: string) => {
   return b && b.doorDx !== undefined ? { x: b.x + b.doorDx, y: b.y + b.h } : null;
 };
 
-function place(b: AreaBuilder) {
+function place(b: AreaBuilder, moksha: boolean) {
   for (const spec of BUILDINGS) b.building(spec);
   b.connectDoors();
 
@@ -566,19 +566,42 @@ function place(b: AreaBuilder) {
       }
     }
 
+  if (moksha) {
+    const ground = O.areas.find((a) => a.name === 'Moksha Ground')!;
+    const { x, y, w } = ground;
+    const center = x + Math.floor(w / 2);
+    near('fest_stage', center - 4, y + 5, { text: 'Moksha Main Stage • Live set. Press 6 to cheer with a music emote!' }, 4);
+    near('fest_dance', center - 3, y + 14, {}, 3);
+    const stalls = [
+      { name: 'Momos Corner', target: 'moksha_momos', style: 'pink' },
+      { name: 'Chai & Bun Maska', target: 'tapri', style: 'gold' },
+      { name: 'Street Snacks', target: 'canteen', style: 'teal' },
+      { name: 'Festival Drinks', target: 'moksha_drinks', style: 'blue' },
+      { name: 'Steam & Spice', target: 'moksha_momos', style: 'teal' },
+      { name: 'Late Night Chai', target: 'tapri', style: 'pink' },
+    ];
+    stalls.forEach((stall, i) => near('fest_stall', i % 2 ? x + w - 4 : x + 1, y + 12 + Math.floor(i / 2) * 7, stall, 3));
+    near('sign', center - 1, y + 29, { name: 'Moksha Festival Guide', text: 'MOKSHA • Live stage to the north, food on both sides, and a dance floor in the middle. Press 1–9 for emotes.' }, 3);
+    for (const dy of [10, 21, 31]) {
+      near('fest_flags', center - 5, y + dy, {}, 2);
+      near('fest_flags', center + 1, y + dy, {}, 2);
+    }
+  }
+
   // --- Trees: dense in OSM woods, scattered on lawns
   const wood = (x: number, y: number) => WOOD[y * O.width + x] === 1;
   b.scatter(['tree_neem', 'tree_neem', 'tree_ashoka', 'tree_gulmohar', 'bush'], 0.3, 7, [T.GrassDark, T.Grass], undefined, wood);
   b.scatter(['tree_neem', 'tree_neem', 'tree_gulmohar', 'tree_ashoka', 'bush', 'tree_palm'], 0.03, 1983, [T.Grass, T.GrassDark], undefined, (x, y) => !wood(x, y));
 }
 
-let cached: AreaMap | null = null;
+const campusCache = new Map<boolean, AreaMap>();
 
-export function buildCampus(): AreaMap {
+export function buildCampus(moksha = false): AreaMap {
+  const cached = campusCache.get(moksha);
   if (cached) return cached;
   const b = new AreaBuilder('campus', CAMPUS_W, CAMPUS_H, T.Grass);
   b.terrain.set(TERRAIN);
-  place(b);
+  place(b, moksha);
   const soccer = O.pitches.find((p) => p.sport === 'soccer')!;
   const horizontal = soccer.w >= soccer.h;
   const field = {
@@ -594,6 +617,8 @@ export function buildCampus(): AreaMap {
       : [],
   };
   const gate = LANDMARKS.mainGate ?? { x: 24, y: 218 };
-  cached = b.finalize({ name: 'NSUT Campus', spawn: { x: gate.x * TILE + 8, y: gate.y * TILE + 12 }, indoor: false, field });
-  return cached;
+  const spawn = moksha ? { x: LANDMARKS.moksha.x, y: LANDMARKS.moksha.y + 12 } : gate;
+  const map = b.finalize({ name: moksha ? 'NSUT Campus · Moksha Day' : 'NSUT Campus', spawn: { x: spawn.x * TILE + 8, y: spawn.y * TILE + 12 }, indoor: false, field });
+  campusCache.set(moksha, map);
+  return map;
 }

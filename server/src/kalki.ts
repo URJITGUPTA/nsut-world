@@ -9,7 +9,6 @@ import {
   LANDMARKS,
   TILE,
   findPath,
-  getArea,
   type AreaMap,
   type AvatarConfig,
   type Dir,
@@ -79,7 +78,7 @@ export class Kalki {
   private spots: { x: number; y: number }[] = [];
 
   constructor(private inst: Instance) {
-    this.map = getArea('campus')!;
+    this.map = inst.campus;
     const keys = ['fountain', 'admin', 'library', 'canteen', 'moksha', 'apj', 'smartclass', 'mainGate', 'field', 'design', 'track'];
     for (const k of keys) if (LANDMARKS[k]) this.spots.push({ x: Math.round(LANDMARKS[k].x), y: Math.round(LANDMARKS[k].y) });
   }

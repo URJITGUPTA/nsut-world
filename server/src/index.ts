@@ -14,7 +14,7 @@ import {
   BALL_HZ,
   WEATHERS,
   formatHour,
-  getArea,
+  isMokshaCampus,
   nearestFree,
   sanitizeAvatar,
   type ClientToServer,
@@ -85,9 +85,10 @@ function pickInstance(preferred?: string) {
   // Invite links name an instance so friends land on the same campus.
   const wanted = typeof preferred === 'string' ? instances.find((i) => i.id === preferred && i.activeCount < INSTANCE_CAPACITY) : undefined;
   if (wanted) return wanted;
-  let inst = instances.find((i) => i.activeCount < INSTANCE_CAPACITY);
+  const moksha = isMokshaCampus(preferred);
+  let inst = instances.find((i) => i.moksha === moksha && i.activeCount < INSTANCE_CAPACITY);
   if (!inst) {
-    inst = new Instance(`campus-${instances.length + 1}`, io, notices);
+    inst = new Instance(`${moksha ? 'moksha' : 'campus'}-${instances.filter((i) => i.moksha === moksha).length + 1}`, io, notices, moksha);
     instances.push(inst);
     console.log(`[instance] created ${inst.id}`);
   }
@@ -114,7 +115,7 @@ io.on('connection', (socket) => {
 
     // Reconnection: resume a ghost session within the grace window.
     const prev = typeof req?.token === 'string' ? byToken.get(req.token) : undefined;
-    if (prev && prev.inst.players.has(prev.player.id)) {
+    if (prev && prev.inst.moksha === isMokshaCampus(req?.campus) && (!/^(?:moksha|campus)-\d+$/.test(req?.campus ?? '') || prev.inst.id === req.campus) && prev.inst.players.has(prev.player.id)) {
       ctx = prev;
       const p = prev.player;
       if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
@@ -124,7 +125,7 @@ io.on('connection', (socket) => {
       console.log(`[join] ${p.name} resumed in ${prev.inst.id}/${p.area}`);
     } else {
       const inst = pickInstance(req?.campus);
-      const map = getArea('campus')!;
+      const map = inst.campus;
       const spawn = nearestFree(map, map.spawn.x + (Math.random() * 48 - 24), map.spawn.y + (Math.random() * 32 - 16));
       const token = randomBytes(18).toString('base64url');
       const player: ServerPlayer = {

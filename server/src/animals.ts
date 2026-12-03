@@ -1,4 +1,4 @@
-import { DEFAULT_AVATAR, LANDMARKS, T, TILE, findPath, getArea, mulberry32, type AreaMap, type ItemIcon, type Species } from '@nsut/shared';
+import { DEFAULT_AVATAR, LANDMARKS, T, TILE, findPath, mulberry32, type AreaMap, type ItemIcon, type Species } from '@nsut/shared';
 import type { Instance, ServerPlayer } from './Instance';
 
 /**
@@ -54,7 +54,7 @@ export class AnimalDirector {
   private map: AreaMap;
 
   constructor(private inst: Instance) {
-    this.map = getArea('campus')!;
+    this.map = inst.campus;
   }
 
   /** Random walkable tile near (cx, cy); optionally lawn only. */

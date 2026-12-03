@@ -97,7 +97,80 @@ function palm() {
 
 // ------------------------------------------------------------------ props
 
+const FEST_STALL_COLORS: Record<string, string> = {
+  pink: '#d74c81', gold: '#e7ab42', teal: '#40a99f', blue: '#5a73d0',
+};
+
+function festStall(color: string) {
+  return make('fest_stall', 48, 44, (g) => {
+    rect(g, 3, 9, 42, 32, '#322237');
+    rect(g, 5, 12, 38, 22, '#ebbe79');
+    for (let x = 0; x < 48; x += 6) rect(g, x, 2, 6, 12, x % 12 ? '#fff2cf' : color);
+    rect(g, 0, 14, 48, 3, color);
+    rect(g, 5, 30, 38, 12, '#6d4147');
+    rect(g, 4, 28, 40, 4, '#f6c691');
+    rect(g, 9, 23, 13, 4, '#9a6039');
+    rect(g, 29, 21, 8, 6, '#fcf1d4');
+    for (const x of [8, 19, 30, 41]) rect(g, x, 18, 2, 2, '#fff4ae');
+  }, { light: { x: 24, y: 22, r: 45 } });
+}
+
 const ART: Record<string, () => PropArt> = {
+  fest_stage: () =>
+    make('fest_stage', 128, 82, (g) => {
+      rect(g, 0, 0, 128, 9, '#302442');
+      rect(g, 6, 9, 116, 54, '#211a35');
+      rect(g, 33, 19, 62, 24, '#8046a0');
+      rect(g, 36, 22, 56, 18, '#4d2866');
+      g.fillStyle = '#fff1c9';
+      g.font = 'bold 10px monospace';
+      g.textAlign = 'center';
+      g.fillText('MOKSHA', 64, 35);
+      const lamps = ['#ff80af', '#ffd471', '#78e7ed', '#b499ff'];
+      for (const [i, color] of lamps.entries()) {
+        const x = 16 + i * 31;
+        rect(g, x, 8, 6, 4, color);
+        g.save();
+        g.globalAlpha = 0.24;
+        g.fillStyle = color;
+        g.beginPath();
+        g.moveTo(x + 3, 12);
+        g.lineTo(x - 11, 63);
+        g.lineTo(x + 17, 63);
+        g.fill();
+        g.restore();
+      }
+      for (const x of [7, 108]) {
+        rect(g, x, 38, 13, 24, '#362e4b');
+        ellipse(g, x + 6, 47, 4, 4, '#6f6187');
+        ellipse(g, x + 6, 57, 4, 4, '#6f6187');
+      }
+      rect(g, 0, 63, 128, 13, '#51375b');
+      rect(g, 0, 63, 128, 3, '#ec8bc7');
+      rect(g, 50, 76, 28, 6, '#755079');
+      for (let x = 4; x < 126; x += 7) rect(g, x, 72, 3, 2, lamps[x % lamps.length]);
+    }, { light: { x: 64, y: 45, r: 115 } }),
+  fest_dance: () =>
+    make('fest_dance', 96, 64, (g) => {
+      const tiles = ['#a74a88', '#604482', '#3b8295', '#a86586'];
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 12; x++) {
+        rect(g, x * 8, y * 8, 8, 8, '#2c2844');
+        rect(g, x * 8 + 1, y * 8 + 1, 7, 7, tiles[(x + y * 3) % tiles.length]);
+      }
+    }, { layer: 'ground', noOutline: true }),
+  fest_flags: () =>
+    make('fest_flags', 64, 38, (g) => {
+      rect(g, 1, 0, 2, 38, '#744b58');
+      rect(g, 61, 0, 2, 38, '#744b58');
+      const colors = ['#ff87b7', '#ffd980', '#75dcd4', '#c59dff'];
+      for (let x = 3; x < 61; x += 4) {
+        const y = Math.round(Math.sin((x / 64) * Math.PI) * 6) + 3;
+        rect(g, x, y, 4, 1, '#fff4c0');
+        rect(g, x, y + 1, 3, 3, colors[(x >> 2) % 4]);
+        rect(g, x + 1, y + 4, 1, 2, colors[(x >> 2) % 4]);
+      }
+    }, { light: { x: 32, y: 0, r: 36 } }),
+  fest_stall: () => festStall(FEST_STALL_COLORS.pink),
   tree_neem: () => tree('tree_neem', P.hedgeLight, '#6fae4f', P.hedge),
   tree_gulmohar: () => tree('tree_gulmohar', '#5a9a3e', '#73b452', '#3f7a35', ['#e8562e', '#f07a3a', '#d8402a']),
   tree_ashoka: ashoka,
@@ -618,7 +691,8 @@ export function propArt(type: string, style?: string): PropArt | null {
   const key = style ? `${type}:${style}` : type;
   if (cache.has(key)) return cache.get(key)!;
   let art: PropArt | null = null;
-  if (type === 'car' && style && CAR_COLORS[style]) art = car(CAR_COLORS[style]);
+  if (type === 'fest_stall' && style && FEST_STALL_COLORS[style]) art = festStall(FEST_STALL_COLORS[style]);
+  else if (type === 'car' && style && CAR_COLORS[style]) art = car(CAR_COLORS[style]);
   else if (type === 'bike' && style && BIKE_COLORS[style] && style !== 'red') {
     art = ART.bike();
     const g = art.canvas.getContext('2d')!;

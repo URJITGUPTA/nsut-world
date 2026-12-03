@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildCampus } from '@nsut/shared';
+import { buildCampus, isMokshaCampus } from '@nsut/shared';
 import { renderOverview } from '../game/art/overview';
 import { store, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -36,6 +36,8 @@ export function MainMenu() {
   const profile = useStore((s) => s.profile);
   const [modal, setModal] = useState<'settings' | 'about' | null>(null);
   const [name, setName] = useState(profile.name);
+  const invite = new URLSearchParams(location.search).get('campus');
+  const [moksha, setMoksha] = useState(() => isMokshaCampus(invite));
   const canPlay = name.trim().length >= 2;
 
   useEffect(() => setName(profile.name), [profile.name]);
@@ -43,6 +45,12 @@ export function MainMenu() {
   const play = () => {
     if (!canPlay) return;
     const p = { ...profile, name: name.trim().slice(0, 16) };
+    const url = new URL(location.href);
+    if (moksha !== isMokshaCampus(invite)) {
+      if (moksha) url.searchParams.set('campus', 'moksha');
+      else url.searchParams.delete('campus');
+      history.replaceState(history.state, '', url);
+    }
     store.set({ profile: p, screen: 'game' });
     try {
       localStorage.setItem('nsutworld.profile.v1', JSON.stringify(p));
@@ -52,9 +60,9 @@ export function MainMenu() {
   };
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full overflow-y-auto">
       <Backdrop />
-      <div className="relative z-10 flex h-full flex-col items-center justify-center gap-8 px-4">
+      <div className="relative z-10 flex min-h-full flex-col items-center justify-center gap-4 px-4 py-5 sm:gap-8">
         <div className="text-center">
           <div className="font-display text-[10px] tracking-[0.3em] text-mustard-400 sm:text-xs">NETAJI SUBHAS UNIVERSITY OF TECHNOLOGY · DWARKA</div>
           <h1 className="mt-3 font-display text-5xl leading-none text-cream-50 drop-shadow-[4px_4px_0_#7a1f2e] sm:text-7xl" style={{ WebkitTextStroke: '2px #2a2230' }}>
@@ -78,6 +86,13 @@ export function MainMenu() {
               autoFocus
             />
           </label>
+          <fieldset className="w-full">
+            <legend className="mb-2 font-display text-[10px] uppercase tracking-widest text-ink-700">Campus theme</legend>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" aria-pressed={!moksha} className={`px-btn ${moksha ? 'alt' : 'gold'} px-2 text-[11px]`} onClick={() => setMoksha(false)}>Normal Day</button>
+              <button type="button" aria-pressed={moksha} className={`px-btn ${moksha ? 'gold' : 'alt'} px-2 text-[11px]`} onClick={() => setMoksha(true)}>Moksha Day</button>
+            </div>
+          </fieldset>
           <button className="px-btn gold w-full text-base" disabled={!canPlay} onClick={play} style={{ opacity: canPlay ? 1 : 0.6 }}>
             ▶ Play
           </button>

@@ -11,6 +11,20 @@ export interface MenuItem {
 }
 
 export const MENUS: Record<string, { title: string; items: MenuItem[] }> = {
+  moksha_momos: {
+    title: 'Moksha Momos',
+    items: [
+      { id: 'steamed', name: 'Steamed Veg Momos', price: 60, icon: 'plate', verb: 'eat' },
+      { id: 'fried', name: 'Crispy Fried Momos', price: 80, icon: 'plate', verb: 'eat' },
+    ],
+  },
+  moksha_drinks: {
+    title: 'Festival Drinks',
+    items: [
+      { id: 'nimbu', name: 'Nimbu Soda', price: 35, icon: 'glass', verb: 'drink' },
+      { id: 'coldcoffee', name: 'Cold Coffee', price: 60, icon: 'glass', verb: 'drink' },
+    ],
+  },
   canteen: {
     title: 'Main Canteen',
     items: [

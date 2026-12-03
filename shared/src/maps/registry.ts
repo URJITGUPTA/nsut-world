@@ -4,8 +4,12 @@ import type { AreaMap } from './types';
 
 export const AREA_IDS = ['campus', ...INTERIOR_IDS];
 
-export function getArea(id: string): AreaMap | null {
-  if (id === 'campus') return buildCampus();
+export function isMokshaCampus(instance: unknown): boolean {
+  return typeof instance === 'string' && /^moksha(?:-[1-9]\d*)?$/.test(instance);
+}
+
+export function getArea(id: string, moksha = false): AreaMap | null {
+  if (id === 'campus') return buildCampus(moksha);
   return buildInterior(id);
 }
 

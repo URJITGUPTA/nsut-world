@@ -15,6 +15,7 @@ const TOKEN_KEY = 'nsutworld.session';
 export class NetClient {
   readonly socket: Sock;
   private joined = false;
+  private joinedCampus?: string;
   onJoined: ((res: JoinResponse, resumed: boolean) => void) | null = null;
 
   constructor() {
@@ -44,7 +45,7 @@ export class NetClient {
     } catch {
       /* ignore */
     }
-    const campus = new URLSearchParams(location.search).get('campus') ?? undefined;
+    const campus = this.joinedCampus ?? new URLSearchParams(location.search).get('campus') ?? undefined;
     const req: JoinRequest = { name: profile.name, avatar: profile.avatar, token, accessToken: await getAccessToken(), campus };
     this.socket.timeout(8000).emit('join', req, (err: Error | null, res: JoinResponse) => {
       if (err || !res?.ok) {
@@ -53,6 +54,7 @@ export class NetClient {
       }
       const resumed = this.joined;
       this.joined = true;
+      this.joinedCampus = res.instance;
       try {
         if (res.token) sessionStorage.setItem(TOKEN_KEY, res.token);
       } catch {
@@ -66,6 +68,7 @@ export class NetClient {
 
   disconnect() {
     this.joined = false;
+    this.joinedCampus = undefined;
     this.socket.disconnect();
     try {
       sessionStorage.removeItem(TOKEN_KEY);
