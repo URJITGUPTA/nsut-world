@@ -308,22 +308,25 @@ export function drawBuilding(o: MapObject): BuildingArt {
     footprintH = o.h * TILE;
   const pad = 1;
   if (o.doorSide) {
-    // Draw along the side edge so the facade and threshold face the road.
+    // Draw the roof and facade in local coordinates with the door at the front.
+    const north = o.doorSide === 'up';
     const right = o.doorSide === 'right';
-    const [canvas, g] = makeCanvas(footprintW + BUILDING_TOP + pad * 2, footprintH + pad * 2);
+    const W = north ? footprintW : footprintH;
+    const H = north ? footprintH : footprintW;
+    const [canvas, g] = makeCanvas(footprintW + (north ? 0 : BUILDING_TOP) + pad * 2, footprintH + (north ? BUILDING_TOP : 0) + pad * 2);
     const [lit, lg] = makeCanvas(canvas.width, canvas.height);
     const ox = pad + (right ? BUILDING_TOP : 0);
     for (const context of [g, lg]) {
-      context.translate(ox + (right ? 0 : footprintW), pad + (right ? footprintH : 0));
-      context.rotate(right ? -Math.PI / 2 : Math.PI / 2);
+      context.translate(ox + (right ? 0 : footprintW), pad + (north || right ? footprintH : 0));
+      context.rotate(north ? Math.PI : right ? -Math.PI / 2 : Math.PI / 2);
     }
-    const sideStyle = { ...s, facadeH: Math.min(s.facadeH, footprintW - 24) };
-    const roofH = footprintW - sideStyle.facadeH;
+    const sideStyle = { ...s, facadeH: Math.min(s.facadeH, H - 24) };
+    const roofH = H - sideStyle.facadeH;
     const seed = Math.floor(hash2(o.x, o.y) * 1e6);
-    const side = right && o.doorDx !== undefined ? { ...o, doorDx: o.h - 1 - o.doorDx } : o;
-    drawRoof(g, footprintH, roofH, sideStyle, side, seed);
-    drawFacade(g, lg, footprintH, roofH, sideStyle, side, seed);
-    if (o.style === 'admin') drawAdminTower(g, lg, footprintH, roofH, sideStyle);
+    const side = (right || north) && o.doorDx !== undefined ? { ...o, doorDx: W / TILE - 1 - o.doorDx } : o;
+    drawRoof(g, W, roofH, sideStyle, side, seed);
+    drawFacade(g, lg, W, roofH, sideStyle, side, seed);
+    if (o.style === 'admin') drawAdminTower(g, lg, W, roofH, sideStyle);
     outline(canvas);
     const art = { canvas, lit, ox, oy: pad, signY: Math.floor(footprintH / 2) - 5 };
     artCache.set(key, art);

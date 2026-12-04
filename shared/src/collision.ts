@@ -41,15 +41,18 @@ export function distToObject(o: Pick<MapObject, 'x' | 'y' | 'w' | 'h'>, px: numb
 
 /** Door tile on the building edge. */
 export function doorRect(o: Pick<MapObject, 'x' | 'y' | 'w' | 'h' | 'doorDx' | 'doorSide'>) {
-  if (o.doorSide) return { x: o.doorSide === 'left' ? o.x : o.x + o.w - 1, y: o.y + (o.doorDx ?? 0), w: 1, h: 1 };
-  return { x: o.x + (o.doorDx ?? 0), y: o.y + o.h - 1, w: 1, h: 1 };
+  const offset = o.doorDx ?? 0;
+  if (o.doorSide === 'left' || o.doorSide === 'right') {
+    return { x: o.doorSide === 'left' ? o.x : o.x + o.w - 1, y: o.y + offset, w: 1, h: 1 };
+  }
+  return { x: o.x + offset, y: o.doorSide === 'up' ? o.y : o.y + o.h - 1, w: 1, h: 1 };
 }
 
 /** Walkable tile directly outside a building door. */
 export function doorApproach(o: Parameters<typeof doorRect>[0]) {
   const { x, y } = doorRect(o);
-  if (o.doorSide) return { x: x + (o.doorSide === 'left' ? -1 : 1), y };
-  return { x, y: y + 1 };
+  if (o.doorSide === 'left' || o.doorSide === 'right') return { x: x + (o.doorSide === 'left' ? -1 : 1), y };
+  return { x, y: y + (o.doorSide === 'up' ? -1 : 1) };
 }
 
 /** Find the nearest walkable position to (x, y), spiralling outward. */

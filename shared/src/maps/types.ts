@@ -55,7 +55,7 @@ export interface MapObject {
   style?: string;
   /** Door offset along the building edge, in tiles. */
   doorDx?: number;
-  doorSide?: 'left' | 'right';
+  doorSide?: Exclude<Dir, 'down'>;
   /** Text payload for signs / messages. */
   text?: string;
   /** Emits light at night. */

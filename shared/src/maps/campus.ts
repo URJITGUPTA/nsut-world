@@ -189,8 +189,8 @@ const ENTERABLE: InteriorDef[] = [
 
 // Footprints simplified to two rectangular wings on the campus tile grid.
 const BOYS_HOSTELS = [
-  { id: 'raman', name: 'Raman Hostel', doorSide: 'right', main: { x: 33, y: 80, w: 17, h: 7 }, wing: { x: 41, y: 70, w: 9, h: 10 } },
-  { id: 'ramanujan', name: 'Ramanujan Hostel', doorSide: 'left', main: { x: 57, y: 75, w: 18, h: 9 }, wing: { x: 56, y: 67, w: 11, h: 8 } },
+  { id: 'raman', name: 'Raman Hostel', doorSide: 'up', main: { x: 33, y: 80, w: 17, h: 7 }, wing: { x: 41, y: 70, w: 9, h: 10 } },
+  { id: 'ramanujan', name: 'Ramanujan Hostel', doorSide: 'up', main: { x: 57, y: 75, w: 18, h: 9 }, wing: { x: 56, y: 67, w: 11, h: 8 } },
   { id: 'aryabhata', name: 'Aryabhata Hostel', main: { x: 46, y: 101, w: 10, h: 10 }, wing: { x: 39, y: 93, w: 15, h: 8 } },
   { id: 'bhaskara', name: 'Bhaskara Hostel', main: { x: 62, y: 99, w: 8, h: 8 }, wing: { x: 62, y: 90, w: 15, h: 9 } },
 ] satisfies { id: string; name: string; main: Rect; wing: Rect; doorSide?: BuildingSpec['doorSide'] }[];
@@ -378,8 +378,10 @@ function planBuildings() {
     const note = 'Position and wing layout based on the supplied campus map references, simplified to tiles.';
     mark(main);
     mark(wing);
-    specs.push({ id, name, ...main, style: 'boyshostel', doorDx: Math.floor((doorSide ? main.h : main.w) / 2), doorSide, target: id, layout: 'hostel', source: 'manual', verified: false, note });
-    specs.push({ id: `${id}_wing`, name, ...wing, style: 'boyshostel', doorSide, label: false, source: 'manual', verified: false, note });
+    const front = doorSide === 'up' ? wing : main;
+    const rear = doorSide === 'up' ? main : wing;
+    specs.push({ id, name, ...front, style: 'boyshostel', doorDx: Math.floor(front.w / 2), doorSide, target: id, layout: 'hostel', source: 'manual', verified: false, note });
+    specs.push({ id: `${id}_wing`, name, ...rear, style: 'boyshostel', doorSide, label: false, source: 'manual', verified: false, note });
   }
 
   // 5. Placeholders: academic blocks are not mapped in OSM yet.
@@ -542,9 +544,8 @@ function place(b: AreaBuilder) {
     if (!d) continue;
     LANDMARKS[s.id] = { x: d.x, y: d.y + 1 };
     if (s.layout === 'hostel') {
-      // Side-facing entrances open straight onto the road, so retain the
-      // furniture in the south yard beside the building.
-      const yard = s.doorSide ? { x: s.x + Math.floor(s.w / 2), y: s.y + s.h } : d;
+      const rear = s.doorSide === 'up' ? BOYS_HOSTELS.find((hostel) => hostel.id === s.id)?.main : undefined;
+      const yard = rear ? { x: rear.x + Math.floor(rear.w / 2), y: rear.y + rear.h } : d;
       near('notice', yard.x - 4, yard.y + 1, { name: `${s.name} Notice Board` });
       near('cyclestand', yard.x + 3, yard.y + 2);
       near('cooler', yard.x + 3, yard.y);

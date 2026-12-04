@@ -219,6 +219,11 @@ export class AreaBuilder {
       const q = [start];
       prev[start] = start;
       let found = -1;
+      const horizontal = d.side === 'left' || d.side === 'right';
+      const outward = d.side === 'left' || d.side === 'up' ? -1 : 1;
+      const directions = horizontal
+        ? [[outward, 0], [0, 1], [0, -1], [-outward, 0]]
+        : [[0, outward], [-1, 0], [1, 0], [0, -outward]];
       for (let qi = 0; qi < q.length; qi++) {
         const i = q[qi];
         const x = i % W,
@@ -228,8 +233,6 @@ export class AreaBuilder {
           break;
         }
         if (Math.abs(x - d.x) + Math.abs(y - d.y) > maxDist) continue;
-        const outward = d.side === 'left' ? -1 : 1;
-        const directions = d.side ? [[outward, 0], [0, 1], [0, -1], [-outward, 0]] : [[0, 1], [-1, 0], [1, 0], [0, -1]];
         for (const [dx, dy] of directions) {
           const nx = x + dx,
             ny = y + dy;
@@ -251,7 +254,7 @@ export class AreaBuilder {
       if (soft.has(this.terrain[start])) this.set(d.x, d.y, T.Path);
       // Widen the doorstep.
       for (const offset of [-1, 1]) {
-        const x = d.x + (d.side ? 0 : offset), y = d.y + (d.side ? offset : 0);
+        const x = d.x + (horizontal ? 0 : offset), y = d.y + (horizontal ? offset : 0);
         if (soft.has(this.get(x, y)) && !this.footprint[y * W + x]) this.set(x, y, T.Path);
       }
     }
