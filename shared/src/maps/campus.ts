@@ -345,22 +345,27 @@ function planBuildings() {
     }
   }
 
-  // 4. Buildings known only as OSM points: footprint estimated around the point.
-  const lib = point('Central Library'),
-    sac = point('Student Activity Centre');
-  const libSpot = spotNear((lib.x + sac.x) / 2, (lib.y + sac.y) / 2 - 3, 21, 8, 20);
-  if (libSpot) {
-    mark(libSpot);
-    const lw = 11;
-    const note = 'Location from OSM point; footprint size estimated';
-    specs.push({ id: 'library', name: 'Central Library', x: libSpot.x, y: libSpot.y, w: lw, h: libSpot.h, style: 'library', doorDx: 6, target: 'library', layout: 'library', source: 'osm-point', verified: false, note });
-    specs.push({ id: 'sac', name: 'Student Activity Centre', x: libSpot.x + lw, y: libSpot.y, w: libSpot.w - lw, h: libSpot.h, style: 'sports', doorDx: Math.floor((libSpot.w - lw) / 2), target: 'sac', layout: 'sports', source: 'osm-point', verified: false, note });
-  }
-  const mini = point('Mini Auditorium');
-  const miniSpot = spotNear(mini.x, mini.y, 12, 8);
-  if (miniSpot) {
-    mark(miniSpot);
-    specs.push({ id: 'miniaud', name: 'Mini Auditorium', ...miniSpot, style: 'library', doorDx: 6, target: 'miniaud', layout: 'auditorium', source: 'osm-point', verified: false, note: 'Location from OSM point; footprint size estimated' });
+  // Core campus blocks drawn from the reference map and fitted to the tile grid.
+  const referenceNote = 'Approximate tile footprint based on the supplied campus map reference.';
+  const coreBuildings: BuildingSpec[] = [
+    { id: 'acad1', name: 'Mechanical, Electrical & ICE Block', x: 94, y: 184, w: 19, h: 4, doorDx: 9, target: 'acad1', layout: 'lab', style: 'academic' },
+    { id: 'acad1_north', name: 'Mechanical, Electrical & ICE Block', x: 97, y: 170, w: 13, h: 5, label: false, style: 'academic' },
+    { id: 'acad1_west', name: 'Mechanical, Electrical & ICE Block', x: 93, y: 175, w: 5, h: 9, label: false, style: 'academic' },
+    { id: 'acad1_east', name: 'Mechanical, Electrical & ICE Block', x: 109, y: 175, w: 5, h: 9, label: false, style: 'academic' },
+    { id: 'acad2', name: 'Lecture Theatre Block', x: 82, y: 201, w: 15, h: 5, doorDx: 7, doorSide: 'up', target: 'acad2', layout: 'classroom', style: 'academic' },
+    { id: 'acad2_west', name: 'Lecture Theatre Block', x: 78, y: 206, w: 6, h: 8, label: false, style: 'academic' },
+    { id: 'acad2_south', name: 'Lecture Theatre Block', x: 85, y: 214, w: 13, h: 5, label: false, style: 'academic' },
+    { id: 'acad2_east', name: 'Lecture Theatre Block', x: 98, y: 211, w: 5, h: 6, label: false, style: 'academic' },
+    { id: 'miniaud', name: 'Mini Auditorium', x: 97, y: 203, w: 11, h: 8, doorDx: 6, target: 'miniaud', layout: 'auditorium', style: 'academic' },
+    { id: 'acad3', name: 'COE Faculty Block', x: 110, y: 214, w: 13, h: 6, doorDx: 6, doorSide: 'up', target: 'acad3', layout: 'classroom', style: 'academic' },
+    { id: 'acad3_west', name: 'COE Faculty Block', x: 108, y: 209, w: 5, h: 5, label: false, style: 'academic' },
+    { id: 'acad3_east', name: 'COE Faculty Block', x: 121, y: 208, w: 5, h: 6, label: false, style: 'academic' },
+    { id: 'library', name: 'Central Library', x: 128, y: 185, w: 10, h: 7, doorDx: 3, doorSide: 'left', target: 'library', layout: 'library', style: 'library' },
+    { id: 'sac', name: 'Student Activity Centre', x: 128, y: 194, w: 10, h: 6, doorDx: 3, doorSide: 'left', target: 'sac', layout: 'sports', style: 'sports' },
+  ];
+  for (const building of coreBuildings) {
+    mark(building);
+    specs.push({ ...building, source: 'manual', verified: false, note: referenceNote });
   }
 
   // 4b. Department of Design: its own compound north of J. C. Bose (see DESIGN above).
@@ -384,14 +389,7 @@ function planBuildings() {
     specs.push({ id: `${id}_wing`, name, ...rear, style: 'boyshostel', doorSide, label: false, source: 'manual', verified: false, note });
   }
 
-  // 5. Placeholders: academic blocks are not mapped in OSM yet.
-  for (const [i, [cx, cy]] of ([[117, 213], [124, 229]] as const).entries()) {
-    const r = spotNear(cx, cy, 13, 8, 12);
-    if (!r) continue;
-    mark(r);
-    specs.push({ id: `acad${i + 1}`, name: `Academic Block ${i + 1} (unmapped)`, ...r, style: 'brick', doorDx: 6, target: `acad${i + 1}`, layout: 'classroom', source: 'placeholder', verified: false, note: 'PLACEHOLDER — academic buildings are not in OpenStreetMap yet' });
-  }
-  // 6. Doors: pick the bottom-row column closest to the centre that opens onto
+  // Doors: pick the bottom-row column closest to the centre that opens onto
   //    open ground (not into a neighbouring building).
   const blockedBy = new Uint8Array(O.width * O.height);
   for (const s of specs) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) blockedBy[y * O.width + x] = 1;
@@ -539,6 +537,10 @@ function place(b: AreaBuilder) {
     }
   }
 
+  // Courtyard trees shown in the academic block reference.
+  near('tree_neem', 88, 209, {}, 1);
+  near('tree_gulmohar', 93, 210, {}, 1);
+
   // --- Building-side furniture
   for (const s of BUILDINGS) {
     const d = doorOf(s.id);
@@ -551,7 +553,7 @@ function place(b: AreaBuilder) {
       near('cyclestand', yard.x + 3, yard.y + 2);
       near('cooler', yard.x + 3, yard.y);
     }
-    if (['apj', 'smartclass', 'fashion', 'tnp', 'library', 'canteen', 'admin', 'acad1', 'acad2', 'design'].includes(s.id)) {
+    if (['apj', 'smartclass', 'fashion', 'tnp', 'library', 'canteen', 'admin', 'acad1', 'acad2', 'acad3', 'design'].includes(s.id)) {
       const yard = s.id === 'admin' ? adminYard() ?? d : d;
       near('cyclestand', yard.x + 3, yard.y + 2);
       near('bench', yard.x - 4, yard.y + 2);

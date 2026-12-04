@@ -10,6 +10,7 @@ interface Style {
   wallDark: string;
   trim: string;
   brick?: boolean;
+  arcadeBand?: string;
   facadeH: number;
   windows: 'grid' | 'tall' | 'glass' | 'balcony' | 'arcade' | 'small' | 'shop';
   roof: 'terrace' | 'sheet' | 'solar' | 'skylight';
@@ -25,6 +26,7 @@ const STYLES: Record<string, Style> = {
   glass: { wall: '#e4e2dc', wallDark: '#c9c6bd', trim: P.brick, facadeH: 60, windows: 'glass', roof: 'solar', doorColor: P.glassDark },
   canteen: { wall: '#e3a95e', wallDark: '#c98f47', trim: P.cream, facadeH: 48, windows: 'shop', roof: 'terrace', doorColor: P.woodDark },
   sports: { wall: '#e8ecef', wallDark: '#c4ccd3', trim: '#2f5e9e', facadeH: 48, windows: 'small', roof: 'sheet', doorColor: '#2f5e9e' },
+  academic: { wall: '#b16d57', wallDark: '#8b5243', trim: '#d8b8a1', brick: true, arcadeBand: '#397669', facadeH: 62, windows: 'arcade', roof: 'terrace', doorColor: '#453634' },
   boyshostel: { wall: '#a45b47', wallDark: '#774137', trim: '#d3b6a0', brick: true, facadeH: 64, windows: 'arcade', roof: 'terrace', doorColor: '#483331' },
   hostel: { wall: '#e8d596', wallDark: '#cdb877', trim: P.cream, facadeH: 60, windows: 'balcony', roof: 'terrace', doorColor: P.woodDark },
   hostelg: { wall: '#e6b6a6', wallDark: '#cc9a89', trim: P.cream, facadeH: 60, windows: 'balcony', roof: 'terrace', doorColor: P.woodDark },
@@ -130,8 +132,8 @@ function drawRoof(g: Ctx, W: number, roofH: number, s: Style, o: MapObject, seed
     brickTexture(g, 0, 0, W, 5, s);
     brickTexture(g, 0, 0, 4, roofH, s);
     brickTexture(g, W - 4, 0, 4, roofH, s);
-    rect(g, 0, roofH - 5, W, 5, s.wallDark);
-    if (roofH >= 45) {
+    rect(g, 0, roofH - 5, W, 5, s.arcadeBand ?? s.wallDark);
+    if (o.style === 'boyshostel' && roofH >= 45) {
       // Recessed court framed by red-brick parapets on the terrace.
       const cw = Math.floor(W * 0.37), ch = Math.floor(roofH * 0.43);
       const cx = Math.floor((W - cw) / 2), cy = Math.floor((roofH - ch) / 2);
@@ -179,13 +181,13 @@ function drawFacade(g: Ctx, lit: Ctx, W: number, y0: number, s: Style, o: MapObj
   const rows = [y0 + 5, y0 + Math.floor(H / 2) + 4];
 
   if (s.windows === 'arcade') {
-    const floors = 3;
+    const floors = H >= 53 ? 3 : 2;
     const spacing = Math.floor((H - 19) / floors);
     const bays = Math.max(3, Math.round(W / 38));
     const bayW = (W - 10) / bays;
     for (let floor = 0; floor < floors; floor++) {
       const y = y0 + 2 + spacing * floor;
-      rect(g, 0, y, W, 2, '#363039');
+      rect(g, 0, y, W, 2, s.arcadeBand ?? '#363039');
       for (let bay = 0; bay < bays; bay++) {
         const x = Math.round(8 + bay * bayW);
         const w = Math.floor(bayW) - 6;
@@ -193,10 +195,11 @@ function drawFacade(g: Ctx, lit: Ctx, W: number, y0: number, s: Style, o: MapObj
         rect(g, x, y + 6, w, spacing - 8, '#362b2a');
         rect(g, x + 1, y + 6, w - 2, 2, '#252022');
         rect(g, x - 1, y + spacing - 2, w + 2, 1, '#c7a690');
+        if (s.arcadeBand) rect(g, x + 1, y + spacing - 4, w - 2, 1, '#bcb0a0');
       }
     }
     const base = y0 + H - 15;
-    rect(g, 0, base - 3, W, 2, '#363039');
+    rect(g, 0, base - 3, W, 2, s.arcadeBand ?? '#363039');
     rect(g, 0, base + 9, W, 6, '#bbab97');
     for (let bay = 0; bay < bays; bay++) {
       const x = Math.round(8 + bay * bayW), w = Math.floor(bayW) - 6;

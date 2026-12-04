@@ -8,6 +8,7 @@ const BUILDING_FILL: Record<string, string> = {
   library: '#efe3c4',
   canteen: '#e3a95e',
   sports: '#e8ecef',
+  academic: '#b16d57',
   boyshostel: '#a45b47',
   hostel: '#e8d596',
   hostelg: '#e6b6a6',
