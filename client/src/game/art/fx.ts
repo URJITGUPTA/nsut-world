@@ -130,6 +130,16 @@ const ITEM_DRAW: Record<ItemIcon, (g: Ctx) => void> = {
     rect(g, 3, 1, 4, 1, P.steel);
     rect(g, 3, 4, 4, 2, P.white);
   },
+  cola: (g) => {
+    rect(g, 3, 1, 4, 8, '#b6363d');
+    rect(g, 3, 1, 4, 1, P.steel);
+    rect(g, 3, 5, 4, 1, '#fff0de');
+  },
+  cigarette: (g) => {
+    rect(g, 1, 5, 8, 2, '#eae3d1');
+    rect(g, 1, 5, 2, 2, '#bd8756');
+    rect(g, 8, 5, 1, 2, '#d7744d');
+  },
   bun: (g) => {
     ellipse(g, 5, 5, 4, 3, '#d9a441');
     rect(g, 2, 5, 6, 1, '#f4f0e6');

@@ -84,6 +84,7 @@ export class NpcDirector {
   private couple?: { players: [ServerPlayer, ServerPlayer]; x: number; y: number; start: number; kissed: boolean };
   private footballer?: { player: ServerPlayer; kickAt: number };
   private gossip?: { players: ServerPlayer[]; route: [number, number][]; progress: number; pauseUntil: number; nextLine: number; line: number; topic: number };
+  private chillVisitors?: { smoker: ServerPlayer; drinker: ServerPlayer; nextSmoke: number; nextSip: number; nextLine: number };
   private shopkeepers: { player: ServerPlayer; welcome: string; reply: string }[] = [];
   private shopVisits = new Map<string, { since: number; greeted: number; lastReply: number }>();
 
@@ -124,6 +125,13 @@ export class NpcDirector {
     }
 
     this.spawnCampusScenes(rand);
+    const chillPoint = this.campus.objects.find((o) => o.id === 'chillpoint')!;
+    const curbY = (chillPoint.y + chillPoint.h + 2) * TILE + 10;
+    const smoker = this.inst.createNpc('Nikhil', { ...DEFAULT_AVATAR, shirtColor: 5 }, 'campus', (chillPoint.x + 1) * TILE + 8, curbY);
+    const drinker = this.inst.createNpc('Ritu', { ...DEFAULT_AVATAR, hair: 4, shirtColor: 9 }, 'campus', smoker.x + 2 * TILE, curbY + 7);
+    smoker.dir = 'right';
+    drinker.dir = 'left';
+    this.chillVisitors = { smoker, drinker, nextSmoke: 0, nextSip: 0, nextLine: 0 };
 
     // Seated NPCs inside buildings.
     for (const [area, cfg] of Object.entries(INDOOR)) {
@@ -170,6 +178,23 @@ export class NpcDirector {
     const players = ['Tejanshi', 'Snigdha', 'Nandini'].map((name, i) =>
       this.inst.createNpc(name, randomAvatar(rand), 'campus', route[i][0] * TILE + 8, route[i][1] * TILE + 12));
     this.gossip = { players, route, progress: 2, pauseUntil: 0, nextLine: 0, line: 0, topic: 0 };
+  }
+
+  private tickChillPoint(now: number) {
+    const visitors = this.chillVisitors;
+    if (!visitors || !this.realPlayersNear('campus', visitors.smoker.x, visitors.smoker.y, 10 * TILE).length) return;
+    if (now >= visitors.nextSmoke) {
+      this.inst.hold(visitors.smoker, 'cigarette', 7400);
+      visitors.nextSmoke = now + 11_000;
+    }
+    if (now >= visitors.nextSip) {
+      this.inst.hold(visitors.drinker, 'cola', 4500);
+      visitors.nextSip = now + 9400;
+    }
+    if (now >= visitors.nextLine) {
+      this.inst.say(visitors.drinker, 'Ugh, the drain smells rough today.');
+      visitors.nextLine = now + 38_000;
+    }
   }
 
   private tickCouple(now: number) {
@@ -358,6 +383,7 @@ export class NpcDirector {
   tick(dt: number, now: number) {
     this.greetDairyVisitors(now);
     this.tickCouple(now);
+    this.tickChillPoint(now);
     this.tickFootball(dt, now);
     this.tickGossip(dt, now);
     for (const b of this.brains) {

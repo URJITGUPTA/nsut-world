@@ -235,6 +235,54 @@ const ART: Record<string, () => PropArt> = {
       for (let x = 4; x < 12; x += 2) rect(g, x, 18, 1, 2, P.steelDark);
       rect(g, 5, 23, 6, 1, P.black);
     }),
+  chillpoint: () =>
+    make('chillpoint', 82, 66, (g) => {
+      // Turquoise pillars, dark roller shutters and a cream fascia from the reference.
+      rect(g, 2, 15, 78, 47, '#398b9f');
+      rect(g, 0, 7, 82, 10, '#77777c');
+      for (let x = 2; x < 82; x += 4) rect(g, x, 7, 1, 9, '#a2a1a0');
+      rect(g, 2, 17, 78, 13, '#e5cfab');
+      rect(g, 3, 28, 76, 2, '#ae9776');
+      g.fillStyle = '#992e32';
+      g.font = 'bold 9px monospace';
+      g.textAlign = 'center';
+      g.fillText('CHILL POINT', 41, 26);
+      rect(g, 5, 32, 26, 27, '#352f36');
+      for (let y = 34; y <= 56; y += 3) rect(g, 6, y, 24, 1, '#61545a');
+      rect(g, 36, 33, 39, 24, '#292a30');
+      rect(g, 36, 43, 38, 2, '#675243');
+      rect(g, 36, 55, 39, 5, '#b1875c');
+      for (const [x, color] of [[41, '#ca5148'], [46, '#a2b078'], [58, '#ca5148'], [64, '#db9d42']] as const) {
+        rect(g, x, 47, 3, 7, color);
+        rect(g, x, 47, 3, 1, '#e5ded0');
+      }
+      rect(g, 3, 60, 76, 5, '#817b70');
+      rect(g, 3, 60, 76, 1, '#afa797');
+    }, { light: { x: 55, y: 58, r: 28 } }),
+  street_litter: () =>
+    make('street_litter', 16, 9, (g) => {
+      rect(g, 1, 5, 4, 2, '#bcaaa0');
+      rect(g, 2, 4, 2, 1, '#e6d9ba');
+      rect(g, 8, 1, 4, 3, '#a9483d');
+      rect(g, 11, 1, 1, 3, '#b5ad9d');
+      rect(g, 12, 6, 2, 1, '#6d7852');
+    }, { layer: 'ground', noOutline: true }),
+  garbage_bags: () =>
+    make('garbage_bags', 18, 14, (g) => {
+      ellipse(g, 8, 10, 8, 3, '#666949');
+      ellipse(g, 6, 9, 5, 4, '#353935');
+      ellipse(g, 13, 9, 4, 3, '#4c5041');
+      rect(g, 3, 4, 4, 2, '#51564c');
+      rect(g, 5, 3, 1, 2, '#77756c');
+      rect(g, 13, 5, 2, 1, '#6c705a');
+      rect(g, 14, 12, 3, 1, '#c3a875');
+    }, { layer: 'ground' }),
+  cracked_asphalt: () =>
+    make('cracked_asphalt', 16, 12, (g) => {
+      for (const [x, y, w] of [[1, 3, 3], [4, 4, 3], [6, 5, 2], [8, 6, 3], [10, 7, 3], [11, 8, 4], [7, 7, 1], [6, 8, 2], [5, 9, 1]]) {
+        rect(g, x, y, w, 1, '#42434c');
+      }
+    }, { layer: 'ground', noOutline: true }),
   nescafe: () =>
     make('nescafe', 60, 70, (g) => {
       // Pale plinth, vertical timber siding, and a black service window.

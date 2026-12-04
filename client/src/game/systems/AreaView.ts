@@ -31,12 +31,19 @@ export class AreaView {
   readonly lights: LightSource[] = [];
   readonly windows: LitWindow[] = [];
   readonly glows: Phaser.GameObjects.Image[] = [];
+  private litterSources: MapObject[];
+  private odor?: Phaser.GameObjects.Graphics;
   private tilemap: Phaser.Tilemaps.Tilemap;
 
   constructor(
     private scene: Phaser.Scene,
     readonly map: AreaMap,
   ) {
+    this.litterSources = map.objects.filter((o) => o.type === 'garbage_bags');
+    if (this.litterSources.length) {
+      this.odor = scene.add.graphics().setDepth(DEPTH_OVERHEAD - 20);
+      this.objects.push(this.odor);
+    }
     this.tilemap = scene.make.tilemap({ data: buildTileData(map), tileWidth: TILE, tileHeight: TILE });
     const tiles = this.tilemap.addTilesetImage(TILESET_KEY, TILESET_KEY, TILE, TILE, 0, 0)!;
     const layer = this.tilemap.createLayer(0, tiles, 0, 0)!;
@@ -136,6 +143,22 @@ export class AreaView {
       const glow = this.scene.add.image(lx, ly, 'fx_glow').setDepth(DEPTH_OVERHEAD - 10).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
       this.glows.push(glow);
       this.objects.push(glow);
+    }
+  }
+
+  updateOdor(time: number, reducedMotion: boolean) {
+    if (!this.odor) return;
+    this.odor.clear();
+    for (const o of this.litterSources) {
+      const x = (o.x + 0.5) * TILE;
+      const y = (o.y + 0.35) * TILE;
+      for (let i = 0; i < 3; i++) {
+        const age = ((time + o.y * 83 + i * 660) % 1980) / 1980;
+        const lift = reducedMotion ? i * 5 + 3 : Math.round(age * 15);
+        const dx = x + (i - 1) * 5 + Math.round(Math.sin(lift / 4) * 2);
+        const alpha = reducedMotion ? 0.34 : 0.62 * Math.sin(age * Math.PI);
+        this.odor.fillStyle(0xb3be67, alpha).fillRect(dx, y - lift, 3, 1).fillRect(dx + 1, y - lift - 2, 3, 1);
+      }
     }
   }
 

@@ -19,6 +19,8 @@ const BUILDING_FILL: Record<string, string> = {
   temple: '#e58a52',
 };
 
+const isShopMarker = (o: MapObject) => o.type === 'nescafe' || o.type === 'chillpoint';
+
 /** Bake the campus into a 1px-per-tile image once. */
 function bake(map: AreaMap) {
   const c = document.createElement('canvas');
@@ -41,8 +43,8 @@ function bake(map: AreaMap) {
       g.fillRect(o.x, o.y, o.w, o.h);
       g.fillStyle = 'rgba(0,0,0,0.3)';
       g.fillRect(o.x, o.y + o.h - 1, o.w, 1);
-    } else if (o.type === 'nescafe') {
-      g.fillStyle = '#ac7051';
+    } else if (isShopMarker(o)) {
+      g.fillStyle = o.type === 'chillpoint' ? '#4aa9ac' : '#ac7051';
       g.fillRect(o.x, o.y, o.w, o.h);
     } else if (o.type.startsWith('tree')) {
       g.fillStyle = '#3f7a35';
@@ -66,7 +68,7 @@ function drawLabels(g: CanvasRenderingContext2D, objects: MapObject[], scale: nu
   g.font = '10px Silkscreen, monospace';
   g.textAlign = 'center';
   for (const o of objects) {
-    if ((o.type !== 'building' && o.type !== 'nescafe') || o.label === false) continue;
+    if ((o.type !== 'building' && !isShopMarker(o)) || o.label === false) continue;
     const label = short(o.name ?? '');
     const cx = (o.x + o.w / 2) * scale - ox,
       cy = (o.y + o.h / 2) * scale - oy;
@@ -98,7 +100,7 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
   const [saving, setSaving] = useState(false);
   const active = players.find((p) => p.id === selected);
   const list = players.filter((p) => p.id !== selfId);
-  const landmarks = useMemo(() => map.objects.filter((o) => o.name && o.label !== false && (o.type === 'building' || o.type === 'nescafe')), [map]);
+  const landmarks = useMemo(() => map.objects.filter((o) => o.name && o.label !== false && (o.type === 'building' || isShopMarker(o))), [map]);
   const describe = (p: CampusLocation) => {
     if (p.area !== 'campus') return `Inside ${p.areaName}`;
     let best: MapObject | undefined;

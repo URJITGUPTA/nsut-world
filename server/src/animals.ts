@@ -32,7 +32,7 @@ const SOUNDS: Record<Species, string[]> = {
   monkey: ['Ooh ooh aah!', 'Eek eek!', '*chatters*'],
 };
 
-const SNACK: Record<ItemIcon, string> = {
+const SNACK: Record<Exclude<ItemIcon, 'cigarette'>, string> = {
   chai: 'chai',
   coffee: 'coffee',
   glass: 'drink',
@@ -42,6 +42,7 @@ const SNACK: Record<ItemIcon, string> = {
   packet: 'chips',
   bar: 'chocolate',
   can: 'soda',
+  cola: 'Coke',
   bun: 'bun',
   water: 'water bottle',
 };
@@ -143,7 +144,7 @@ export class AnimalDirector {
         a.nextThink = now + 400 + Math.random() * 300;
         if (a.species === 'monkey' && a.mode !== 'flee' && now > a.cooldown) {
           // Snack thief: go for anyone holding food nearby.
-          const mark = this.nearestPlayer(a, 8 * TILE, (q) => !!q.held && !q.vehicle);
+          const mark = this.nearestPlayer(a, 8 * TILE, (q) => !!q.held && q.held !== 'cigarette' && !q.vehicle);
           if (mark) {
             if (mark.d < 14) this.steal(a, mark.q, now);
             else if (a.mode !== 'chase' || a.target !== mark.q.id || !a.path.length) {
@@ -240,7 +241,8 @@ export class AnimalDirector {
   }
 
   private steal(a: Animal, victim: ServerPlayer, now: number) {
-    const item = victim.held!;
+    const item = victim.held;
+    if (!item || item === 'cigarette') return;
     victim.held = null;
     a.p.held = item;
     a.p.heldUntil = now + 15_000;

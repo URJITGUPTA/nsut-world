@@ -36,6 +36,7 @@ export class Character {
   private bubble: Phaser.GameObjects.Container | null = null;
   private bubbleTimer?: Phaser.Time.TimerEvent;
   private emoteImg: Phaser.GameObjects.Image | null = null;
+  private smoke?: Phaser.GameObjects.Graphics;
   private heldImg: Phaser.GameObjects.Image | null = null;
   private vehicleImg: Phaser.GameObjects.Image | null = null;
   private labelY = -27;
@@ -210,10 +211,16 @@ export class Character {
     if (this.species) this.applyAnim(true);
     this.heldImg?.destroy();
     this.heldImg = null;
+    this.smoke?.destroy();
+    this.smoke = undefined;
     if (icon) {
       const key = ensureItemTexture(this.scene, icon);
       this.heldImg = this.scene.add.image(8, -9, key).setOrigin(0.5, 1);
       this.root.add(this.heldImg);
+      if (icon === 'cigarette') {
+        this.smoke = this.scene.add.graphics();
+        this.root.add(this.smoke);
+      }
     }
   }
 
@@ -234,7 +241,17 @@ export class Character {
   sync() {
     this.root.setPosition(Math.round(this.x), Math.round(this.y));
     this.root.setDepth(this.y + (this.passenger ? 10 : this.sitting ? this.seatDepthBoost : 0));
-    if (this.heldImg) this.heldImg.setX(this.dir === 'left' ? -8 : 8).setVisible(this.dir !== 'up');
+    const handX = this.dir === 'left' ? -8 : 8;
+    if (this.heldImg) this.heldImg.setPosition(handX, this.held === 'cigarette' ? -15 : -9).setVisible(this.dir !== 'up');
+    if (this.smoke) {
+      this.smoke.clear().setVisible(this.dir !== 'up');
+      for (let i = 0; i < 3; i++) {
+        const age = ((this.scene.time.now + i * 420) % 1260) / 1260;
+        const x = handX + 3 + Math.round(3 * age);
+        const y = -22 - Math.round(10 * age);
+        this.smoke.fillStyle(0xd3d6d8, 0.55 * (1 - age)).fillRect(x, y, 2 + Math.floor(age * 3), 2);
+      }
+    }
     this.voiceBadge?.setY(this.labelY - 12).setVisible(this.scene.time.now < this.voiceUntil);
     if (this.bubble) this.bubble.y = this.vehicle ? this.labelY - 9 : this.sitting ? -32 : -36;
   }

@@ -425,6 +425,18 @@ const adminYard = () => {
 function place(b: AreaBuilder) {
   for (const spec of BUILDINGS) b.building(spec);
   b.connectDoors();
+  // Roadside shop outside the campus wall, north-west of the Design block.
+  b.fill(T.Plaza, 15, 2, 6, 11);
+  b.fill(T.Dirt, 20, 10, 1, 3);
+  b.prop('chillpoint', 15, 3, { id: 'chillpoint', target: 'chillpoint', source: 'manual' });
+  for (const [x, y] of [[14, 2], [13, 6], [19, 7], [15, 9], [14, 11], [18, 12], [6, 13], [14, 18], [13, 23]]) {
+    b.prop('street_litter', x, y);
+  }
+  b.prop('garbage_bags', 20, 9);
+  b.prop('garbage_bags', 15, 12);
+  for (const [x, y] of [[11, 4], [11, 9], [7, 12], [10, 18], [11, 22]]) {
+    b.prop('cracked_asphalt', x, y);
+  }
   const cafe = b.prop('nescafe', NESCAFE.x, NESCAFE.y, {
     id: 'nescafe',
     target: 'nescafe',

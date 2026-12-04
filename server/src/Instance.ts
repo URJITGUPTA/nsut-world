@@ -412,7 +412,7 @@ export class Instance {
     return true;
   }
 
-  private hold(p: ServerPlayer, icon: ItemIcon, ms = 8000) {
+  hold(p: ServerPlayer, icon: ItemIcon, ms = 8000) {
     p.held = icon;
     p.heldUntil = Date.now() + ms;
   }

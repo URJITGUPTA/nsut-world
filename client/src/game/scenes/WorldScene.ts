@@ -658,6 +658,7 @@ export class WorldScene extends Phaser.Scene {
     this.rig.follow(this.me.x + this.vel.x * 0.35, this.me.y + this.vel.y * 0.3, dt);
     const hour = this.world ? hourAt(this.world, Date.now()) : 12;
     const weather = this.world?.weather ?? 'sunny';
+    this.view.updateOdor(time, st.settings.reducedMotion);
     this.weather.update(this.rig.view, weather, this.map.indoor, dt, time);
     this.lighting.update(this.rig.view, this.view, hour, weather, this.headlights());
     this.audio.ambience(hour, weather, this.map.indoor, time);

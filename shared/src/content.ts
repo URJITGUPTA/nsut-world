@@ -1,19 +1,26 @@
 /** Static game content: menus, books, campus events, emotes. */
 
-export type ItemIcon = 'chai' | 'coffee' | 'glass' | 'samosa' | 'bowl' | 'plate' | 'packet' | 'bar' | 'can' | 'bun' | 'water';
+export type ItemIcon = 'chai' | 'coffee' | 'glass' | 'samosa' | 'bowl' | 'plate' | 'packet' | 'bar' | 'can' | 'bun' | 'water' | 'cola' | 'cigarette';
 
 export interface MenuItem {
   id: string;
   name: string;
   price: number;
   icon: ItemIcon;
-  verb: 'eat' | 'drink';
+  verb: 'eat' | 'drink' | 'smoke';
 }
 
 export const TEMPLE_DONATION_AMOUNTS = [5, 10, 20, 50] as const;
 export const TEMPLE_OFFERING_BALANCE = 100;
 
 export const MENUS: Record<string, { title: string; items: MenuItem[] }> = {
+  chillpoint: {
+    title: 'Chill Point',
+    items: [
+      { id: 'coke', name: 'Coke', price: 30, icon: 'cola', verb: 'drink' },
+      { id: 'cigarette', name: 'Cigarette', price: 20, icon: 'cigarette', verb: 'smoke' },
+    ],
+  },
   nescafe: {
     title: 'Nescafé',
     items: [
