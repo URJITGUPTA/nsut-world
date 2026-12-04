@@ -96,6 +96,9 @@ export const PROPS: Record<string, PropDef> = {
   umbrella: { w: 2, h: 2, solid: true, interact: 'sit', seats: sideSeats, name: 'Table' },
 
   // Interior furniture
+  durga_shrine: { w: 4, h: 2, solid: true, interact: 'message', name: 'Maa Durga' },
+  diya: { w: 1, h: 1, solid: false, light: true },
+  donation_box: { w: 1, h: 1, solid: true, interact: 'donation', name: 'Donation box' },
   counter: { w: 4, h: 1, solid: true, interact: 'menu', name: 'Counter' },
   dtable: { w: 2, h: 1, solid: true, interact: 'sit', seats: tableSeats, name: 'Table' },
   desk: { w: 2, h: 1, solid: true, interact: 'sit', seats: deskSeats, name: 'Desk' },

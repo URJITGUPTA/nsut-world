@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, TILE, buildCampus, formatHour, hourAt, periodOf, type Emote } from '@nsut/shared';
+import { EMOTES, MENUS, TILE, TEMPLE_DONATION_AMOUNTS, buildCampus, formatHour, hourAt, periodOf, type Emote, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -358,11 +358,44 @@ function NoticePanel() {
   );
 }
 
-function Panels() {
+function DonationPanel({ objectId, donation, net }: { objectId: string; donation: TempleDonation; net: NetClient | null }) {
+  const [balance, setBalance] = useState(donation);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+
+  function donate(amount: number) {
+    if (!net || pending || amount > balance.remaining) return;
+    setPending(true);
+    setMessage('');
+    net.socket.timeout(5000).emit('interact', { objectId, action: String(amount) }, (err, res) => {
+      if (res?.donation) setBalance(res.donation);
+      setPending(false);
+      setMessage(err ? 'Could not confirm the offering. Reopen the box to check your balance.' : res?.message ?? res?.error ?? '');
+    });
+  }
+
+  return (
+    <Modal title="Temple offering" onClose={() => store.set({ panel: null })}>
+      <p className="text-base">Offer in-game rupees at the shrine.</p>
+      <p className="py-2 text-base">Available ₹{balance.remaining} · Donated ₹{balance.total}</p>
+      <div className="grid grid-cols-2 gap-3">
+        {TEMPLE_DONATION_AMOUNTS.map((amount) => (
+          <button className="px-btn gold text-xs disabled:opacity-50" key={amount} disabled={!net || pending || amount > balance.remaining} onClick={() => donate(amount)}>
+            Donate ₹{amount}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-sm" role="status">{message || (balance.remaining === 0 ? 'You’ve used your offering balance for this session.' : '')}</p>
+    </Modal>
+  );
+}
+
+function Panels({ net }: { net: NetClient | null }) {
   const panel = useStore((s) => s.panel);
   if (!panel) return null;
   if (panel.kind === 'menu') return <MenuPanel objectId={panel.objectId} menuId={panel.menuId} />;
   if (panel.kind === 'notice') return <NoticePanel />;
+  if (panel.kind === 'donation') return <DonationPanel objectId={panel.objectId} donation={panel.donation} net={net} />;
   return (
     <Modal title={panel.title} onClose={() => store.set({ panel: null })}>
       <p className="text-[17px] leading-snug">{panel.text}</p>
@@ -507,7 +540,7 @@ export function HUD({ mobile, net }: { mobile: boolean; net: NetClient | null })
       )}
       <Minimap map={campus} mobile={mobile} net={net} />
       <FlagGuide />
-      <Panels />
+      <Panels net={net} />
       <EscMenu mobile={mobile} />
     </div>
   );

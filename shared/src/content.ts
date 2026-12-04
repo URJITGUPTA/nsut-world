@@ -10,6 +10,9 @@ export interface MenuItem {
   verb: 'eat' | 'drink';
 }
 
+export const TEMPLE_DONATION_AMOUNTS = [5, 10, 20, 50] as const;
+export const TEMPLE_OFFERING_BALANCE = 100;
+
 export const MENUS: Record<string, { title: string; items: MenuItem[] }> = {
   nescafe: {
     title: 'Nescafé',

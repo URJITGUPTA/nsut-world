@@ -460,6 +460,14 @@ export class WorldScene extends Phaser.Scene {
         store.set({ panel: { kind: 'notice' } });
         this.audio.blip();
         return;
+      case 'donation':
+        s.timeout(5000).emit('interact', { objectId: t.id }, (err, res) => {
+          if (!this.me?.root.active || this.map?.id !== 'temple' || store.get().panel) return;
+          if (err || !res?.ok || !res.donation) return toast(res?.error ?? 'Could not open the donation box.');
+          store.set({ panel: { kind: 'donation', objectId: t.id, donation: res.donation } });
+          this.audio.blip();
+        });
+        return;
       case 'menu':
         store.set({ panel: { kind: 'menu', objectId: t.id, menuId: t.obj?.target ?? 'canteen' } });
         this.audio.blip();

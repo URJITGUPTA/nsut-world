@@ -36,6 +36,24 @@ const MESS_MENU = 'Mon: Rajma · Tue: Kadhi · Wed: Aloo-Gobhi · Thu: Paneer ·
 
 /** Reusable interior layouts. Several buildings can share one layout. */
 const LAYOUTS: Record<string, RoomDef> = {
+  temple: {
+    w: 16,
+    h: 13,
+    floor: T.FloorTile,
+    layout: (b) => {
+      b.fill(T.Stage, 4, 3, 8, 3);
+      b.fill(T.Steps, 6, 6, 4, 1);
+      b.fill(T.FloorCarpet, 6, 7, 4, 3);
+      b.prop('durga_shrine', 6, 4, {
+        text: 'Jai Mata Di. Maa Durga is seated on a lotus, framed by marigolds and glowing diyas.',
+      });
+      b.prop('diya', 4, 5);
+      b.prop('diya', 11, 5);
+      b.prop('donation_box', 11, 8);
+      b.prop('pot', 2, 4);
+      b.prop('pot', 13, 4);
+    },
+  },
   library: {
     w: 28,
     h: 18,

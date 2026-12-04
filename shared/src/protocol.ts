@@ -155,7 +155,13 @@ export interface InteractRequest {
   seat?: number;
 }
 
+export interface TempleDonation {
+  remaining: number;
+  total: number;
+}
+
 export interface InteractResponse {
+  donation?: TempleDonation;
   ok: boolean;
   error?: string;
   message?: string;

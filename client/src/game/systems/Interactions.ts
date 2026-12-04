@@ -17,6 +17,7 @@ const LABELS: Record<string, (o: MapObject) => string> = {
   door: (o) => `Enter ${o.name}`,
   exit: () => 'Exit to campus',
   sit: (o) => (o.type === 'desk' ? 'Sit at desk' : o.type === 'dtable' || o.type === 'umbrella' ? 'Take a seat' : `Sit on ${o.name?.toLowerCase() ?? 'seat'}`),
+  donation: () => 'Make an offering',
   menu: (o) => `Order at ${o.name}`,
   notice: (o) => `Read ${o.name}`,
   read: (o) => `Read ${o.name}`,
@@ -24,7 +25,7 @@ const LABELS: Record<string, (o: MapObject) => string> = {
   cooler: () => 'Drink water',
   bookshelf: () => 'Browse books',
   computer: (o) => `Use ${o.name?.toLowerCase() ?? 'computer'}`,
-  message: (o) => `Check ${o.name}`,
+  message: (o) => o.type === 'durga_shrine' ? 'View Maa Durga' : `Check ${o.name}`,
 };
 
 /**

@@ -339,6 +339,7 @@ function planBuildings() {
         h: p.h,
         style,
         label: temple,
+        ...(temple ? { doorDx: Math.floor(p.w / 2), target: 'temple', layout: 'temple' } : {}),
         source: 'osm',
         osmId,
         verified: true,

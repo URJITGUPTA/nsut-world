@@ -21,6 +21,8 @@ import {
   INTERACT_RANGE,
   RECONNECT_GRACE_MS,
   TILE,
+  TEMPLE_DONATION_AMOUNTS,
+  TEMPLE_OFFERING_BALANCE,
   WALK_SPEED,
   RUN_SPEED,
   WEATHERS,
@@ -74,6 +76,7 @@ export interface ServerPlayer extends PlayerState {
   /** Remaining movement distance allowance (px). */
   moveBudget: number;
   heldUntil: number;
+  templeDonated?: number;
   disconnectedAt: number | null;
   userId: string | null;
   voiceEnabled?: boolean;
@@ -458,6 +461,20 @@ export class Instance {
     }
 
     switch (obj.interact) {
+      case 'donation': {
+        const total = p.templeDonated ?? 0;
+        const remaining = TEMPLE_OFFERING_BALANCE - total;
+        if (!req.action) return { ok: true, donation: { total, remaining } };
+        const amount = TEMPLE_DONATION_AMOUNTS.find((value) => String(value) === req.action);
+        if (!amount) return { ok: false, error: 'Choose one of the displayed offerings.' };
+        if (amount > remaining) return { ok: false, error: 'Your offering balance is too low.', donation: { total, remaining } };
+        p.templeDonated = total + amount;
+        return {
+          ok: true,
+          message: `Thank you for your ₹${amount} offering. Jai Mata Di.`,
+          donation: { total: p.templeDonated, remaining: remaining - amount },
+        };
+      }
       case 'menu': {
         const menuId = obj.target ?? 'canteen';
         if (!req.action) return { ok: true };

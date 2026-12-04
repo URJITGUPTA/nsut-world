@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type CampusPlayer, type ChatMsg, type Notice, type VehicleKind, type WorldState } from '@nsut/shared';
+import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type CampusPlayer, type ChatMsg, type Notice, type TempleDonation, type VehicleKind, type WorldState } from '@nsut/shared';
 
 export type Panel =
   | { kind: 'menu'; objectId: string; menuId: string }
   | { kind: 'notice' }
+  | { kind: 'donation'; objectId: string; donation: TempleDonation }
   | { kind: 'message'; title: string; text: string }
   | null;
 

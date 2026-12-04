@@ -13,6 +13,7 @@ export type InteractKind =
   | 'exit'
   | 'sit'
   | 'menu'
+  | 'donation'
   | 'notice'
   | 'read'
   | 'atm'

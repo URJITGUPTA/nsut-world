@@ -628,6 +628,80 @@ const ART: Record<string, () => PropArt> = {
       rect(g, 2, 26, 2, 6, P.steelDark);
       rect(g, 44, 26, 2, 6, P.steelDark);
     }),
+  durga_shrine: () =>
+    make('durga_shrine', 72, 72, (g) => {
+      const gold = '#f0c267', lightGold = '#ffe4a0', darkGold = '#98603a';
+      // Carved arch, marigold garlands and the pedestal.
+      rect(g, 5, 19, 62, 43, '#813b35');
+      ellipse(g, 36, 20, 28, 18, '#a4533d');
+      ellipse(g, 36, 22, 23, 14, '#552d31');
+      rect(g, 13, 22, 46, 37, '#552d31');
+      for (const x of [6, 60]) {
+        rect(g, x, 20, 6, 41, darkGold);
+        rect(g, x + 1, 20, 2, 39, gold);
+        for (let y = 24; y <= 51; y += 4) ellipse(g, x + 4, y, 2, 2, y % 8 ? '#e99136' : '#f3c355');
+      }
+      rect(g, 3, 60, 66, 9, '#ad6d48');
+      rect(g, 1, 66, 70, 5, '#77443a');
+      rect(g, 4, 60, 64, 2, lightGold);
+      // Halo and crown.
+      ellipse(g, 36, 24, 14, 16, darkGold);
+      ellipse(g, 36, 24, 12, 14, gold);
+      ellipse(g, 36, 24, 10, 12, '#e48e4d');
+      rect(g, 29, 19, 14, 16, '#30232b');
+      rect(g, 31, 13, 10, 9, gold);
+      rect(g, 34, 9, 4, 6, gold);
+      rect(g, 35, 13, 2, 5, '#ad3048');
+      rect(g, 32, 21, 8, 10, '#e8ac75');
+      rect(g, 33, 24, 1, 1, '#30232b');
+      rect(g, 38, 24, 1, 1, '#30232b');
+      rect(g, 35, 22, 2, 2, '#ad3048');
+      rect(g, 35, 28, 2, 1, '#a45049');
+      rect(g, 30, 27, 2, 3, lightGold);
+      rect(g, 40, 27, 2, 3, lightGold);
+      // Raised arms, trident, and the gold-edged red sari.
+      for (const x of [21, 44]) {
+        rect(g, x, 32, 7, 3, '#e8ac75');
+        rect(g, x, 27, 3, 8, '#e8ac75');
+        rect(g, x, 30, 3, 1, gold);
+      }
+      rect(g, 19, 20, 1, 25, gold);
+      rect(g, 16, 22, 7, 1, lightGold);
+      for (const x of [16, 19, 22]) rect(g, x, x === 19 ? 17 : 19, 1, 4, lightGold);
+      ellipse(g, 48, 26, 4, 2, '#ee8a9c');
+      rect(g, 27, 31, 18, 11, '#a92f46');
+      rect(g, 24, 40, 24, 9, '#bd3e4d');
+      rect(g, 21, 48, 30, 5, '#8a2a45');
+      for (let step = 0; step < 5; step++) rect(g, 40 - step * 2, 32 + step * 3, 4, 3, gold);
+      rect(g, 29, 38, 4, 3, '#e8ac75');
+      rect(g, 40, 38, 5, 3, '#e8ac75');
+      // Lotus petals and offerings on the pedestal.
+      for (const x of [23, 29, 36, 43, 49]) {
+        ellipse(g, x, 55, 5, 3, '#c85c83');
+        rect(g, x - 1, 53, 2, 2, '#f5a0ac');
+      }
+      rect(g, 24, 58, 24, 2, '#aa4767');
+      for (const x of [12, 55]) {
+        rect(g, x, 57, 5, 2, '#c98341');
+        rect(g, x + 1, 54, 2, 3, lightGold);
+      }
+    }),
+  diya: () =>
+    make('diya', 14, 14, (g) => {
+      ellipse(g, 7, 10, 6, 3, '#b2673e');
+      ellipse(g, 7, 8, 5, 2, '#e3a057');
+      rect(g, 6, 4, 3, 5, '#ffd785');
+      rect(g, 7, 2, 1, 4, '#fff1b5');
+    }, { light: { x: 8, y: 9, r: 24 } }),
+  donation_box: () =>
+    make('donation_box', 18, 20, (g) => {
+      rect(g, 1, 4, 16, 15, '#834a34');
+      rect(g, 2, 6, 14, 12, '#b4764d');
+      rect(g, 0, 2, 18, 5, '#d9a85e');
+      rect(g, 5, 4, 8, 2, '#513233');
+      rect(g, 6, 9, 6, 5, '#ecc16e');
+      rect(g, 8, 10, 2, 3, '#995936');
+    }),
   rug: () =>
     make(
       'rug',
