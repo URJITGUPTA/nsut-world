@@ -368,7 +368,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.updateEventMarker();
     this.rig.snap(x, y);
-    store.set({ area: areaId, areaName: map.name, driverVehicle: null, passenger: false, prompt: null, sitting: false, panel: null, banner: map.name });
+    store.set({ area: areaId, areaName: map.name, driverVehicle: null, passenger: false, prompt: null, self: { x, y }, sitting: false, panel: null, banner: map.name });
     this.time.delayedCall(2600, () => store.get().banner === map.name && store.set({ banner: null }));
   }
 

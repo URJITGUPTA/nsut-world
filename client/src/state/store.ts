@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type ChatMsg, type Notice, type VehicleKind, type WorldState } from '@nsut/shared';
+import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type CampusPlayer, type ChatMsg, type Notice, type VehicleKind, type WorldState } from '@nsut/shared';
 
 export type Panel =
   | { kind: 'menu'; objectId: string; menuId: string }
@@ -48,6 +48,8 @@ export interface GameStore {
   dots: MiniDot[];
   escMenu: boolean;
   bigMap: boolean;
+  campusPlayers: CampusPlayer[];
+  followedFlag: string | null;
   score: [number, number];
   banner: string | null;
   driverVehicle: VehicleKind | null;
@@ -101,6 +103,8 @@ let state: GameStore = {
   dots: [],
   escMenu: false,
   bigMap: false,
+  campusPlayers: [],
+  followedFlag: null,
   score: [0, 0],
   banner: null,
   driverVehicle: null,

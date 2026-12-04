@@ -35,6 +35,9 @@ import {
   type AvatarConfig,
   type BallState,
   type CampusEvent,
+  type CampusLocation,
+  type CampusPlayer,
+  type MeetFlag,
   type ChatMsg,
   type ClientToServer,
   type VehicleState,
@@ -112,6 +115,8 @@ export class Instance {
   private nextWeatherAt = 0;
   private nextEventAt = Date.now() + 45_000;
   private campus: AreaMap;
+  private nextMapUpdate = 0;
+  private meetFlags = new Map<string, MeetFlag>();
 
   constructor(
     readonly id: string,
@@ -172,12 +177,37 @@ export class Instance {
     this.broadcastOnline();
   }
 
+  private get mapRoom() {
+    return `${this.id}:map`;
+  }
+
+  private campusLocation(p: ServerPlayer): CampusLocation {
+    const area = getArea(p.area) ?? this.campus;
+    const position = area.exit?.area === 'campus' ? area.exit : p;
+    return { x: Math.round(position.x), y: Math.round(position.y), area: area.id, areaName: area.name };
+  }
+
+  private broadcastMap() {
+    const players: CampusPlayer[] = [];
+    for (const p of this.players.values()) {
+      if (p.npc || !p.socketId) continue;
+      players.push({ id: p.id, name: p.name, ...this.campusLocation(p), flag: this.meetFlags.get(p.id) ?? null });
+    }
+    this.io.to(this.mapRoom).volatile.emit('campusPlayers', players);
+  }
+
+  setMeetFlag(p: ServerPlayer, enabled: boolean) {
+    if (enabled) this.meetFlags.set(p.id, { ...this.campusLocation(p), localX: p.x, localY: p.y });
+    else this.meetFlags.delete(p.id);
+    this.broadcastMap();
+  }
+
   attach(p: ServerPlayer, socket: Sock) {
     p.voiceEnabled = false;
     p.voicePeerKey = undefined;
     p.socketId = socket.id;
     p.disconnectedAt = null;
-    socket.join(this.room(p.area));
+    socket.join([this.mapRoom, this.room(p.area)]);
     socket.to(this.room(p.area)).emit('roster', { add: [this.info(p)] });
   }
 
@@ -193,6 +223,7 @@ export class Instance {
   removePlayer(p: ServerPlayer) {
     this.dismount(p);
     this.players.delete(p.id);
+    this.meetFlags.delete(p.id);
     this.io.to(this.room(p.area)).emit('roster', { remove: [p.id] });
     this.broadcastOnline();
   }
@@ -731,6 +762,11 @@ export class Instance {
     if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
 
     this.updateVoicePeers();
+
+    if (now >= this.nextMapUpdate) {
+      this.nextMapUpdate = now + 500;
+      this.broadcastMap();
+    }
 
     // Per-area snapshots
     const byArea = new Map<string, PlayerState[]>();

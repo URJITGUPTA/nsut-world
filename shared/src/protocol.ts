@@ -64,6 +64,25 @@ export interface Snapshot {
   ball: BallState | null;
 }
 
+/** World pixels on the campus map. Interiors are anchored at their campus entrance. */
+export interface CampusLocation {
+  x: number;
+  y: number;
+  area: string;
+  areaName: string;
+}
+
+export interface MeetFlag extends CampusLocation {
+  localX: number;
+  localY: number;
+}
+
+export interface CampusPlayer extends CampusLocation {
+  id: string;
+  name: string;
+  flag: MeetFlag | null;
+}
+
 export interface CampusEvent {
   id: string;
   title: string;
@@ -167,6 +186,7 @@ export interface ServerToClient {
   voicePeers: (peers: VoicePeer[]) => void;
   voiceFrame: (sender: string, pcm: ArrayBuffer | string) => void;
   snapshot: (s: Snapshot) => void;
+  campusPlayers: (players: CampusPlayer[]) => void;
   roster: (r: { add?: PlayerInfo[]; remove?: string[] }) => void;
   correct: (p: { x: number; y: number; area: string }) => void;
   chat: (m: ChatMsg) => void;
@@ -186,6 +206,7 @@ export interface ClientToServer {
   voiceFrame: (pcm: ArrayBuffer | string) => void;
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;
   move: (m: MoveMsg) => void;
+  meetFlag: (enabled: boolean, ack: (ok: boolean) => void) => void;
   door: (doorId: string, ack: (res: DoorResponse) => void) => void;
   interact: (req: InteractRequest, ack: (res: InteractResponse) => void) => void;
   stand: () => void;

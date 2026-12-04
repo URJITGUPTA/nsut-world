@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, buildCampus, formatHour, hourAt, periodOf, type Emote } from '@nsut/shared';
+import { EMOTES, MENUS, TILE, buildCampus, formatHour, hourAt, periodOf, type Emote } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -437,7 +437,7 @@ function EscMenu({ mobile }: { mobile: boolean }) {
 
 // ------------------------------------------------------------------ root
 
-function MobileTools({ net, area }: { net: NetClient | null; area: string }) {
+function MobileTools({ net }: { net: NetClient | null }) {
   const [tool, setTool] = useState<'chat' | 'emotes' | 'voice' | null>(null);
   const [micLive, setMicLive] = useState(false);
   const toggle = (next: typeof tool) => setTool(tool === next ? null : next);
@@ -447,7 +447,7 @@ function MobileTools({ net, area }: { net: NetClient | null; area: string }) {
       <nav className="mobile-tools" aria-label="Campus tools">
         <button className="px-panel-dark" aria-expanded={tool === 'chat'} onClick={() => toggle('chat')}>Chat</button>
         <button className="px-panel-dark" aria-expanded={tool === 'emotes'} onClick={() => toggle('emotes')}>Emotes</button>
-        {area === 'campus' && <button className="px-panel-dark" onClick={() => { setTool(null); store.set({ bigMap: true }); }}>Map</button>}
+        <button className="px-panel-dark" onClick={() => { setTool(null); store.set({ bigMap: true }); }}>Map</button>
         {net && <button className="px-panel-dark" aria-expanded={tool === 'voice'} onClick={() => toggle('voice')}>{micLive ? 'Mic live' : 'Voice'}</button>}
       </nav>
       {tool === 'chat' && <section className="mobile-drawer px-panel-dark" aria-label="Nearby chat"><ChatBox mobile /></section>}
@@ -462,23 +462,51 @@ function MobileTools({ net, area }: { net: NetClient | null; area: string }) {
   );
 }
 
+const flagArrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+const flagDirections = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
+
+function FlagGuide() {
+  const player = useStore((s) => s.campusPlayers.find((p) => p.id === s.followedFlag));
+  const self = useStore((s) => s.self);
+  const area = useStore((s) => s.area);
+  const areaName = useStore((s) => s.areaName);
+  const covered = useStore((s) => s.bigMap || !!s.panel || s.escMenu);
+  if (!player?.flag || !self || covered) return null;
+  const flag = player.flag;
+  const sameArea = area === flag.area;
+  const dx = (sameArea ? flag.localX : flag.x) - self.x;
+  const dy = (sameArea ? flag.localY : flag.y) - self.y;
+  const distance = Math.hypot(dx, dy) / TILE;
+  const direction = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+  const heading = !sameArea && area !== 'campus' ? `Exit ${areaName} first`
+    : distance <= 2 ? (sameArea ? 'You reached the flag' : `Enter ${flag.areaName}`)
+    : `${flagArrows[direction]} ${flagDirections[direction]} · ${Math.round(distance)} tiles`;
+
+  return (
+    <aside className="flag-guide px-panel-dark" aria-label="Flag directions">
+      <div><strong>{player.name}’s flag</strong><br />{heading}</div>
+      <button className="underline" onClick={() => store.set({ followedFlag: null })}>Stop following</button>
+    </aside>
+  );
+}
+
 export function HUD({ mobile, net }: { mobile: boolean; net: NetClient | null }) {
   const campus = useState(() => buildCampus())[0];
-  const area = useStore((s) => s.area);
   return (
     <div className="pointer-events-none absolute inset-0 font-pixel mobile-hud">
       <ProfileCard />
       <TopRight />
       <Toasts />
       <Banner />
-      {mobile ? <MobileTools net={net} area={area} /> : (
+      {mobile ? <MobileTools net={net} /> : (
         <>
           <ChatBox />
           <EmoteBar />
           {net && <VoiceControls net={net} />}
         </>
       )}
-      {area === 'campus' && <Minimap map={campus} mobile={mobile} />}
+      <Minimap map={campus} mobile={mobile} net={net} />
+      <FlagGuide />
       <Panels />
       <EscMenu mobile={mobile} />
     </div>

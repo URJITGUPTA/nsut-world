@@ -301,6 +301,55 @@ function drawAdminTower(g: Ctx, lit: Ctx, W: number, roofH: number, s: Style) {
   for (const x of [tx + 6, tx + tw - 14]) windowAt(g, lit, x, ty + 8, 8, 14, s, true);
 }
 
+function drawTemple(w: number, h: number): BuildingArt {
+  const ox = 1;
+  const oy = Math.max(BUILDING_TOP + 1, 112 - h);
+  const [canvas, g] = makeCanvas(w + 2, h + oy + 1);
+  const [lit, light] = makeCanvas(canvas.width, canvas.height);
+  const cx = ox + Math.floor(w / 2);
+  const base = oy + h;
+  const sandstone = '#dfb58c';
+  const shade = '#90614b';
+  const trim = '#f6d69f';
+
+  // Raised stone plinth and a pillared porch around the shrine door.
+  rect(g, ox, base - 12, w, 12, shade);
+  rect(g, ox + 2, base - 12, w - 4, 4, trim);
+  rect(g, ox + 4, base - 33, w - 8, 22, sandstone);
+  rect(g, cx - 9, base - 32, 18, 22, '#53342f');
+  rect(g, cx - 6, base - 26, 12, 16, '#864c37');
+  for (const x of [ox + 6, ox + w - 11]) {
+    rect(g, x, base - 34, 5, 23, shade);
+    rect(g, x, base - 34, 2, 23, trim);
+  }
+  for (let step = 0; step < 3; step++) {
+    rect(g, cx - 11 - step, base - 9 + step * 3, 22 + step * 2, 3, sandstone);
+    rect(g, cx - 11 - step, base - 9 + step * 3, 22 + step * 2, 1, trim);
+  }
+
+  // Tapered shikhara with carved bands, a gold finial and saffron flag.
+  for (let tier = 0; tier < 8; tier++) {
+    const y = base - 43 - tier * 6;
+    const width = w - 4 - tier * 5;
+    const x = cx - Math.floor(width / 2);
+    rect(g, x, y, width, 7, tier % 2 ? '#c06946' : '#ce7b50');
+    rect(g, x + 1, y, width - 2, 1, trim);
+    rect(g, x + 2, y + 5, width - 4, 1, shade);
+    rect(g, cx - 2, y + 1, 4, 4, sandstone);
+  }
+  rect(g, cx - 5, base - 90, 10, 5, '#d79b42');
+  rect(g, cx - 3, base - 93, 6, 4, '#f4ca69');
+  rect(g, cx, base - 108, 1, 16, '#d6bd88');
+  for (let row = 0; row < 5; row++) rect(g, cx + 1, base - 108 + row, 12 - row * 2, 1, '#ef8b35');
+  for (const x of [cx - 15, cx + 13]) {
+    rect(g, x, base - 14, 3, 2, '#a9593d');
+    rect(g, x + 1, base - 16, 1, 2, '#ffe29a');
+    rect(light, x + 1, base - 16, 1, 2, '#ffe29a');
+  }
+  outline(canvas);
+  return { canvas, lit, ox, oy, signY: h - 43 };
+}
+
 const artCache = new Map<string, BuildingArt>();
 
 export function drawBuilding(o: MapObject): BuildingArt {
@@ -309,6 +358,11 @@ export function drawBuilding(o: MapObject): BuildingArt {
   const s = STYLES[o.style ?? 'brick'] ?? STYLES.brick;
   const footprintW = o.w * TILE,
     footprintH = o.h * TILE;
+  if (o.style === 'temple') {
+    const art = drawTemple(footprintW, footprintH);
+    artCache.set(key, art);
+    return art;
+  }
   const pad = 1;
   if (o.doorSide) {
     // Draw the roof and facade in local coordinates with the door at the front.

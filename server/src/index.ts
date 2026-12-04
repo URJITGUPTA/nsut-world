@@ -204,6 +204,13 @@ io.on('connection', (socket) => {
     ctx.inst.relayVoice(ctx.player, decoded);
   });
 
+  socket.on('meetFlag', (enabled, ack) => {
+    if (typeof ack !== 'function') return;
+    if (!ctx || ctx.player.socketId !== socket.id || typeof enabled !== 'boolean' || !ctx.player.limits.interact.take()) return ack(false);
+    ctx.inst.setMeetFlag(ctx.player, enabled);
+    ack(true);
+  });
+
   socket.on('move', (m) => {
     if (!ctx || !m || !ctx.player.limits.move.take()) return;
     ctx.inst.handleMove(ctx.player, Number(m.x), Number(m.y), m.dir, !!m.moving, !!m.running);

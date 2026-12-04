@@ -328,16 +328,17 @@ function planBuildings() {
         continue;
       }
       if (p.w < 2 || p.h < 2) continue;
-      const style = p.kind === 'grandstand' || p.kind === 'greenhouse' ? 'sports' : p.name && SERVICE.test(p.name) ? 'service' : 'quarters';
+      const temple = osmId === 1040173019;
+      const style = temple ? 'temple' : p.kind === 'grandstand' || p.kind === 'greenhouse' ? 'sports' : p.name && SERVICE.test(p.name) ? 'service' : 'quarters';
       specs.push({
-        id: `osm${osmId}_${p.part}`,
-        name: p.name ?? (p.kind === 'apartments' ? 'Residential block' : p.kind === 'grandstand' ? 'Grandstand' : 'Building'),
+        id: temple ? 'temple' : `osm${osmId}_${p.part}`,
+        name: temple ? 'Campus Temple' : p.name ?? (p.kind === 'apartments' ? 'Residential block' : p.kind === 'grandstand' ? 'Grandstand' : 'Building'),
         x: p.x,
         y: p.y,
         w: p.w,
         h: p.h,
         style,
-        label: false,
+        label: temple,
         source: 'osm',
         osmId,
         verified: true,
