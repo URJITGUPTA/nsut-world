@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { bus } from '../state/bus';
 import { persist, store, useStore, type Settings } from '../state/store';
+import { useTouchDevice } from './mobile';
 import { WorldControls } from './WorldControls';
 
 /* Defined at module level so they don't remount (and drop slider drags) on every change. */
@@ -17,6 +18,7 @@ const Toggle = ({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 );
 
 export function SettingsPanel() {
+  const mobile = useTouchDevice();
   const s = useStore((st) => st.settings);
   const inGame = useStore((st) => st.screen === 'game' && st.connection === 'connected');
   const update = (patch: Partial<Settings>) => {
@@ -48,6 +50,12 @@ export function SettingsPanel() {
       <Row label="Reduce motion">
         <Toggle on={s.reducedMotion} onChange={(v) => update({ reducedMotion: v })} />
       </Row>
+      {mobile && <Row label="Touch movement">
+        <select aria-label="Touch movement" className="px-input min-h-11" value={s.touchDpad ? 'dpad' : 'stick'} onChange={(e) => update({ touchDpad: e.target.value === 'dpad' })}>
+          <option value="stick">Joystick</option>
+          <option value="dpad">Directional pad</option>
+        </select>
+      </Row>}
       {inGame && (
         <div className="pt-3">
           <WorldControls />

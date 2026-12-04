@@ -23,6 +23,7 @@ import {
 } from '@nsut/shared';
 import type { NetClient } from '../../net/NetClient';
 import { bus, touchInput } from '../../state/bus';
+import { isTouchDevice } from '../../ui/mobile';
 import { pushChat, store, toast } from '../../state/store';
 import { Character } from '../entities/Character';
 import { AreaView, DEPTH_OVERHEAD } from '../systems/AreaView';
@@ -170,6 +171,7 @@ export class WorldScene extends Phaser.Scene {
   private wireBus() {
     this.offs.push(
       bus.on('interact', () => this.tryInteract()),
+      bus.on('honk', () => this.tryHonk()),
       bus.on('voiceActivity', (id) => this.remotes.get(id)?.char.speaking()),
       bus.on('emote', (e) => this.net.socket.emit('emote', e)),
       bus.on('chat', (text) => this.sendChat(text)),
@@ -213,7 +215,7 @@ export class WorldScene extends Phaser.Scene {
     if (res.name && res.name !== profile.name) store.set({ profile: { ...profile, name: res.name } });
     this.loadArea(res.area ?? 'campus', res.x!, res.y!, res.dir ?? 'down', res.roster ?? []);
     if (!resumed) {
-      pushChat({ id: 'system', name: 'NSUT', text: `Welcome to NSUT World, ${res.name}! You're in ${res.instance}. WASD to walk, E to interact, Enter to chat.`, t: Date.now(), kind: 'system' });
+      pushChat({ id: 'system', name: 'NSUT', text: `Welcome to NSUT World, ${res.name}! You're in ${res.instance}.`, t: Date.now(), kind: 'system' });
     }
   }
 
@@ -269,7 +271,6 @@ export class WorldScene extends Phaser.Scene {
       this.riding = p.vehicle;
       this.vel = { x: 0, y: 0 };
       if (!p.vehicle) this.me.setPosition(p.x, p.y);
-      store.set({ riding: !!p.vehicle });
     }
   }
 
@@ -367,7 +368,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.updateEventMarker();
     this.rig.snap(x, y);
-    store.set({ area: areaId, areaName: map.name, riding: false, sitting: false, panel: null, banner: map.name });
+    store.set({ area: areaId, areaName: map.name, driverVehicle: null, passenger: false, prompt: null, sitting: false, panel: null, banner: map.name });
     this.time.delayedCall(2600, () => store.get().banner === map.name && store.set({ banner: null }));
   }
 
@@ -410,6 +411,12 @@ export class WorldScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ interactions
 
+  private tryHonk() {
+    if (!this.riding || this.passengerSeat !== undefined || this.pendingVehicle || this.transitioning) return;
+    this.net.socket.emit('honk');
+    this.audio.horn(this.vehicleInfo(this.riding)?.kind ?? 'car', 1);
+  }
+
   private tryInteract() {
     const t = this.interactions.current;
     if (!t || this.transitioning || this.pendingVehicle || !this.me) return;
@@ -434,7 +441,6 @@ export class WorldScene extends Phaser.Scene {
           if (res.x !== undefined && res.y !== undefined) this.me!.setPosition(res.x, res.y);
           this.me!.setState(res.dir ?? this.me!.dir, false, res.passengerSeat !== undefined, mounting && res.passengerSeat === undefined ? info : null, res.passengerSeat !== undefined && info ? { kind: info.kind, seat: res.passengerSeat } : undefined);
           this.lastSent = { x: this.me!.x, y: this.me!.y, dir: this.me!.dir, moving: false };
-          store.set({ riding: mounting });
           if (info?.kind === 'cycle') this.audio.bell();
           else if (mounting && res.passengerSeat === undefined) this.audio.ignition(info?.kind ?? 'car');
           else this.audio.door();
@@ -517,7 +523,7 @@ export class WorldScene extends Phaser.Scene {
     if (!this.me || !this.map || !this.view) return;
     const dt = Math.min(delta, 50);
     const st = store.get();
-    const typing = st.chatFocused || !!st.panel || st.escMenu;
+    const typing = st.chatFocused || !!st.panel || st.escMenu || st.bigMap;
 
     // --- input
     let ix = 0,
@@ -537,10 +543,7 @@ export class WorldScene extends Phaser.Scene {
         sprint = Math.hypot(ix, iy) > 0.92;
       }
       if (Phaser.Input.Keyboard.JustDown(k.e)) this.tryInteract();
-      if (Phaser.Input.Keyboard.JustDown(k.h) && this.riding && this.passengerSeat === undefined) {
-        this.net.socket.emit('honk');
-        this.audio.horn(this.vehicleInfo(this.riding)?.kind ?? 'car', 1);
-      }
+      if (Phaser.Input.Keyboard.JustDown(k.h)) this.tryHonk();
       this.emoteKeys.forEach((key, i) => Phaser.Input.Keyboard.JustDown(key) && bus.emit('emote', EMOTES[i]));
     }
 
@@ -634,8 +637,13 @@ export class WorldScene extends Phaser.Scene {
             ball: this.ball,
             animals: [...this.remotes.entries()].filter(([, r]) => r.char.species && r.char.root.visible).map(([id, r]) => ({ id, x: r.char.x, y: r.char.y, species: r.char.species! })),
           });
-    this.interactions.show(target, this.me.x, this.me.y);
-    if ((target?.label ?? null) !== st.prompt) store.set({ prompt: target?.label ?? null });
+    this.interactions.show(target, this.me.x, this.me.y, !isTouchDevice());
+    const prompt = target?.label.split('  ·  ')[0] ?? null;
+    const driverVehicle = veh?.kind ?? null;
+    const interactionBlocked = this.pendingVehicle || (passenger && this.vehicles.some((v) => v.id === this.riding && v.moving));
+    if (prompt !== st.prompt || driverVehicle !== st.driverVehicle || passenger !== st.passenger || interactionBlocked !== st.interactionBlocked) {
+      store.set({ prompt, driverVehicle, passenger, interactionBlocked });
+    }
 
     // --- camera, lighting, weather, audio
     // Look ahead in the direction of travel when driving.

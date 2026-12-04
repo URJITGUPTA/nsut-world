@@ -1,65 +1,120 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { bus, touchInput } from '../state/bus';
 import { useStore } from '../state/store';
 
-/** Virtual joystick + action button, shown on touch devices only. */
-export function TouchControls() {
-  const prompt = useStore((s) => s.prompt);
-  const [touch, setTouch] = useState(false);
-  const base = useRef<HTMLDivElement>(null);
+const directions = [
+  { label: 'Up', symbol: '▲', x: 0, y: -1 },
+  { label: 'Left', symbol: '◀', x: -1, y: 0 },
+  { label: 'Down', symbol: '▼', x: 0, y: 1 },
+  { label: 'Right', symbol: '▶', x: 1, y: 0 },
+];
+
+function clearMovement() {
+  Object.assign(touchInput, { x: 0, y: 0, active: false });
+}
+
+function Movement({ dpad }: { dpad: boolean }) {
+  const owner = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
 
+  function end() {
+    owner.current = null;
+    clearMovement();
+    setKnob({ x: 0, y: 0 });
+  }
+
   useEffect(() => {
-    setTouch(matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
+    window.addEventListener('blur', end);
+    document.addEventListener('visibilitychange', end);
+    return () => {
+      window.removeEventListener('blur', end);
+      document.removeEventListener('visibilitychange', end);
+      clearMovement();
+    };
   }, []);
 
-  if (!touch) return null;
+  function move(e: PointerEvent<HTMLDivElement>) {
+    if (owner.current !== e.pointerId) return;
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - left - width / 2;
+    const dy = e.clientY - top - height / 2;
+    const distance = Math.hypot(dx, dy);
+    const radius = width / 3;
+    const scale = Math.min(1, radius / (distance || 1));
+    setKnob({ x: dx * scale, y: dy * scale });
+    Object.assign(touchInput, {
+      x: distance < 5 ? 0 : dx * scale / radius,
+      y: distance < 5 ? 0 : dy * scale / radius,
+      active: true,
+    });
+  }
 
-  const R = 44;
-  const move = (e: React.PointerEvent) => {
-    const r = base.current!.getBoundingClientRect();
-    let dx = e.clientX - (r.left + r.width / 2),
-      dy = e.clientY - (r.top + r.height / 2);
-    const d = Math.hypot(dx, dy);
-    if (d > R) (dx = (dx / d) * R), (dy = (dy / d) * R);
-    setKnob({ x: dx, y: dy });
-    touchInput.x = dx / R;
-    touchInput.y = dy / R;
-    touchInput.active = true;
-  };
-  const end = () => {
-    setKnob({ x: 0, y: 0 });
-    touchInput.x = touchInput.y = 0;
-    touchInput.active = false;
-  };
+  function start(e: PointerEvent<HTMLElement>) {
+    if (owner.current !== null || e.button !== 0) return false;
+    owner.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    return true;
+  }
+
+  function release(e: PointerEvent<HTMLElement>) {
+    if (owner.current === e.pointerId) end();
+  }
+
+  const releaseEvents = { onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release };
+
+  return dpad ? (
+    <div className="mobile-move mobile-dpad" role="group" aria-label="Directional pad">
+      {directions.map(({ label, symbol, x, y }) => (
+        <button
+          key={label}
+          className="px-panel-dark"
+          aria-label={`Move ${label.toLowerCase()}`}
+          onPointerDown={(e) => {
+            if (start(e)) Object.assign(touchInput, { x: x * 0.85, y: y * 0.85, active: true });
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== ' ' && e.key !== 'Enter') return;
+            e.preventDefault();
+            Object.assign(touchInput, { x: x * 0.85, y: y * 0.85, active: true });
+          }}
+          onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && end()}
+          onBlur={end}
+          {...releaseEvents}
+        >
+          {symbol}
+        </button>
+      ))}
+    </div>
+  ) : (
+    <div
+      className="mobile-move mobile-stick"
+      role="group"
+      aria-label="Movement joystick"
+      onPointerDown={(e) => { if (start(e)) move(e); }}
+      onPointerMove={move}
+      {...releaseEvents}
+    >
+      <div className="mobile-knob" style={{ translate: `calc(-50% + ${knob.x}px) calc(-50% + ${knob.y}px)` }} />
+    </div>
+  );
+}
+
+export function TouchControls({ toolsOpen }: { toolsOpen: boolean }) {
+  const prompt = useStore((s) => s.prompt);
+  const driver = useStore((s) => s.driverVehicle);
+  const passenger = useStore((s) => s.passenger);
+  const blocked = useStore((s) => s.interactionBlocked);
+  const dpad = useStore((s) => s.settings.touchDpad);
+  const overlay = useStore((s) => !!s.panel || s.escMenu || s.bigMap || s.chatFocused);
+  if (overlay || toolsOpen) return null;
 
   return (
     <>
-      <div
-        ref={base}
-        className="pointer-events-auto absolute bottom-24 left-6 z-20 h-28 w-28 rounded-full bg-ink-900/40 ring-4 ring-ink-800/70"
-        style={{ touchAction: 'none' }}
-        onPointerDown={(e) => {
-          (e.target as HTMLElement).setPointerCapture(e.pointerId);
-          move(e);
-        }}
-        onPointerMove={(e) => touchInput.active && move(e)}
-        onPointerUp={end}
-        onPointerCancel={end}
-      >
-        <div className="absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cream-100/80 ring-4 ring-ink-800" style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }} />
+      {!passenger && <Movement key={String(dpad)} dpad={dpad} />}
+      <div className="mobile-actions">
+        {driver && <button className="px-btn alt" onClick={() => bus.emit('honk')}>{driver === 'cycle' ? 'Bell' : 'Horn'}</button>}
+        {prompt && <button className="px-btn gold" disabled={blocked} onClick={() => bus.emit('interact')}>{prompt}</button>}
       </div>
-      <button
-        className="px-btn gold pointer-events-auto absolute bottom-28 right-6 z-20 h-16 w-16 rounded-none p-0 text-lg"
-        style={{ opacity: prompt ? 1 : 0.45, touchAction: 'none' }}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          bus.emit('interact');
-        }}
-        aria-label={prompt ?? 'Interact'}
-      >
-        E
-      </button>
     </>
   );
 }

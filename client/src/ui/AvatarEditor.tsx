@@ -46,7 +46,7 @@ export function AvatarEditor({ inGame = false, onDone }: { inGame?: boolean; onD
   };
 
   return (
-    <div className={`${inGame ? '' : 'h-full'} flex w-full items-center justify-center overflow-y-auto bg-ink-900 p-4`}>
+    <div className={`${inGame ? '' : 'h-full'} avatar-editor flex w-full items-center justify-center overflow-y-auto bg-ink-900 p-4`}>
       <div className="flex w-full max-w-4xl flex-col gap-6 md:flex-row">
         <div className="px-panel flex flex-col items-center gap-4 p-6 md:w-72">
           <h2 className="font-display text-sm uppercase tracking-widest text-maroon-700">Your student</h2>

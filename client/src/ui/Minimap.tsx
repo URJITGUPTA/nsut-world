@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TILE, type AreaMap, type MapObject } from '@nsut/shared';
 import { TERRAIN_COLORS } from '../game/art/palette';
 import { store, useStore } from '../state/store';
@@ -84,7 +84,7 @@ function drawLabels(g: CanvasRenderingContext2D, objects: MapObject[], scale: nu
 }
 
 /** Corner mini-map (a window that follows the player) and full campus map (M). */
-export function Minimap({ map }: { map: AreaMap }) {
+export function Minimap({ map, mobile }: { map: AreaMap; mobile: boolean }) {
   const big = useStore((s) => s.bigMap);
   const ref = useRef<HTMLCanvasElement>(null);
   const base = useMemo(() => bake(map), [map]);
@@ -97,12 +97,19 @@ export function Minimap({ map }: { map: AreaMap }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const fit = Math.max(1, Math.floor(Math.min((window.innerWidth - 64) / map.width, (window.innerHeight - 110) / map.height) * 2) / 2);
+  const [viewport, setViewport] = useState(() => ({ width: innerWidth, height: innerHeight }));
+  useEffect(() => {
+    const resize = () => setViewport({ width: innerWidth, height: innerHeight });
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  const fit = Math.max(0.5, Math.floor(Math.min((viewport.width - 64) / map.width, (viewport.height - 110) / map.height) * 2) / 2);
   const scale = big ? fit : 2;
   const W = big ? Math.round(map.width * scale) : 180;
   const H = big ? Math.round(map.height * scale) : 130;
 
   useEffect(() => {
+    if (mobile && !big) return;
     let raf = 0;
     const draw = () => {
       const c = ref.current;
@@ -136,17 +143,18 @@ export function Minimap({ map }: { map: AreaMap }) {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [base, big, map, scale, W, H]);
+  }, [base, big, map, mobile, scale, W, H]);
 
   if (big) {
     return (
       <div className="pointer-events-auto fixed inset-0 z-40 grid place-items-center bg-ink-900/75 p-4" onClick={() => store.set({ bigMap: false })}>
-        <div className="px-panel-dark max-h-full max-w-full overflow-auto p-2">
+        <div className="px-panel-dark max-h-full max-w-full overflow-auto p-2" role="dialog" aria-label="Campus map" onClick={(e) => e.stopPropagation()}>
           <div className="mb-1 flex flex-wrap justify-between gap-2 font-display text-[10px] uppercase tracking-widest text-cream-200">
             <span>NSUT Campus · Dwarka</span>
             <span className="normal-case tracking-normal text-cream-200/80">
-              <span className="mr-1 inline-block h-2 w-3 border border-dashed border-cream-200 align-middle" /> not yet in OpenStreetMap · M / click to close
+              <span className="mr-1 inline-block h-2 w-3 border border-dashed border-cream-200 align-middle" /> not yet in OpenStreetMap
             </span>
+            <button className="px-btn alt px-3 py-1" onClick={() => store.set({ bigMap: false })}>Close map</button>
           </div>
           <canvas ref={ref} width={W} height={H} style={{ width: W, height: H, imageRendering: 'pixelated' }} />
           <div className="mt-1 text-right text-[11px] text-cream-200/70">Map data © OpenStreetMap contributors (ODbL)</div>
@@ -154,6 +162,7 @@ export function Minimap({ map }: { map: AreaMap }) {
       </div>
     );
   }
+  if (mobile) return null;
   return (
     <button className="px-panel-dark pointer-events-auto absolute bottom-3 right-3 z-20 hidden p-1 sm:block" onClick={() => store.set({ bigMap: true })} aria-label="Open campus map (M)" title="Campus map (M)">
       <canvas ref={ref} width={W} height={H} style={{ width: W, height: H, imageRendering: 'pixelated' }} />

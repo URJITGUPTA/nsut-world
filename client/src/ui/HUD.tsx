@@ -8,6 +8,9 @@ import { Minimap } from './Minimap';
 import { Modal } from './Modal';
 import { PixelIcon } from './PixelIcon';
 import { SettingsPanel } from './SettingsPanel';
+import type { NetClient } from '../net/NetClient';
+import { VoiceControls } from './VoiceControls';
+import { enterLandscape } from './mobile';
 import { TouchControls } from './TouchControls';
 import { WorldControls } from './WorldControls';
 import { emoteBubble } from '../game/art/fx';
@@ -23,7 +26,7 @@ function ProfileCard() {
   const [open, setOpen] = useState(false);
   const [invite, setInvite] = useState(false);
   return (
-    <div className="pointer-events-auto absolute left-3 top-3 z-20 w-[210px]">
+    <div className="pointer-events-auto absolute left-3 top-3 z-20 w-[210px] mobile-profile">
       {invite && <InvitePanel instance={instance} onClose={() => setInvite(false)} />}
       <div className="px-panel-dark flex items-center gap-2 p-2">
         <div className="grid h-12 w-10 place-items-center overflow-hidden bg-maroon-800">
@@ -124,7 +127,7 @@ function Clock({ onClick }: { onClick: () => void }) {
   const icon = period === 'night' ? 'moon' : world.weather === 'sunny' ? 'sun' : world.weather;
   const weatherLabel = { sunny: 'Sunny', cloudy: 'Cloudy', rain: 'Rain', storm: 'Heavy rain' }[world.weather];
   return (
-    <button className="px-panel-dark flex items-center gap-3 px-3 py-2 text-left hover:bg-maroon-800" title="Change weather / time of day" onClick={onClick} aria-label="Change weather and time of day">
+    <button className="px-panel-dark flex items-center gap-3 px-3 py-2 text-left hover:bg-maroon-800 mobile-clock" title="Change weather / time of day" onClick={onClick} aria-label="Change weather and time of day">
       <PixelIcon name={icon} size={24} />
       <div className="leading-tight">
         <div className="font-display text-[12px] text-cream-50">{formatHour(hour)}</div>
@@ -154,7 +157,7 @@ function TopRight() {
         </div>
       )}
       {sky && (
-        <div className="px-panel-dark w-[300px] p-3">
+        <div className="px-panel-dark w-[min(300px,calc(100vw-48px))] p-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-display text-[10px] uppercase tracking-widest text-mustard-400">Campus sky</span>
             <button className="font-display text-[11px] text-cream-200 hover:text-cream-50" onClick={() => setSky(false)} aria-label="Close">
@@ -185,7 +188,7 @@ function EventCard() {
 
 // ------------------------------------------------------------------ chat
 
-function ChatBox() {
+function ChatBox({ mobile = false }: { mobile?: boolean }) {
   const chat = useStore((s) => s.chat);
   const focused = useStore((s) => s.chatFocused);
   const [text, setText] = useState('');
@@ -194,6 +197,7 @@ function ChatBox() {
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
+    if (mobile) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && document.activeElement !== input.current && !store.get().panel && !store.get().escMenu) {
         e.preventDefault();
@@ -203,7 +207,7 @@ function ChatBox() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [mobile]);
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
@@ -216,7 +220,7 @@ function ChatBox() {
   };
 
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-3 z-20 w-[min(360px,calc(100vw-24px))]">
+    <div className={mobile ? 'mobile-chat' : 'pointer-events-auto absolute bottom-3 left-3 z-20 w-[min(360px,calc(100vw-24px))]'}>
       {!collapsed && (
         <div ref={log} className={`scroll-thin mb-2 max-h-40 overflow-y-auto px-2 py-1 text-[14px] leading-snug ${focused ? 'px-panel-dark' : 'bg-ink-900/45'}`}>
           {chat.slice(-40).map((m, i) => (
@@ -228,13 +232,15 @@ function ChatBox() {
         </div>
       )}
       <div className="flex gap-2">
-        <button className="px-panel-dark grid w-9 place-items-center" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle chat log">
+        {!mobile && <button className="px-panel-dark grid w-9 place-items-center" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle chat log">
           <PixelIcon name="chat" size={16} />
-        </button>
+        </button>}
         <input
           ref={input}
-          className="px-input flex-1 py-1.5 text-[14px]"
-          placeholder="Press Enter to chat with people nearby…"
+          className={`px-input min-w-0 flex-1 py-1.5 ${mobile ? 'text-base' : 'text-[14px]'}`}
+          aria-label="Chat message"
+          placeholder={mobile ? 'Message nearby players' : 'Press Enter to chat with people nearby…'}
+          enterKeyHint="send"
           value={text}
           maxLength={140}
           onChange={(e) => setText(e.target.value)}
@@ -249,6 +255,7 @@ function ChatBox() {
             }
           }}
         />
+        {mobile && <button className="px-btn gold px-3" onPointerDown={(e) => e.preventDefault()} onClick={send} disabled={!text.trim()}>Send</button>}
       </div>
     </div>
   );
@@ -261,13 +268,13 @@ function emoteUrl(e: Emote) {
   return (emoteUrls[e] ??= emoteBubble(e).toDataURL());
 }
 
-function EmoteBar() {
+function EmoteBar({ mobile = false, onPick }: { mobile?: boolean; onPick?: () => void }) {
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 gap-1 md:flex">
+    <div className={mobile ? 'mobile-emotes' : 'pointer-events-auto absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 gap-1 md:flex'}>
       {EMOTES.map((e, i) => (
-        <button key={e} className="px-panel-dark group relative grid h-10 w-10 place-items-center hover:bg-maroon-800" onClick={() => bus.emit('emote', e)} aria-label={`Emote ${e} (${i + 1})`} title={`${e} (${i + 1})`}>
+        <button key={e} className="px-panel-dark group relative grid h-10 w-10 place-items-center hover:bg-maroon-800" onClick={() => { bus.emit('emote', e); onPick?.(); }} aria-label={`Emote ${e}`} title={e}>
           <img src={emoteUrl(e)} alt="" width={27} height={30} style={{ imageRendering: 'pixelated' }} />
-          <span className="absolute -top-1 right-0.5 font-display text-[8px] text-cream-200/70">{i + 1}</span>
+          {!mobile && <span className="absolute -top-1 right-0.5 font-display text-[8px] text-cream-200/70">{i + 1}</span>}
         </button>
       ))}
     </div>
@@ -365,7 +372,7 @@ function Panels() {
 
 // ------------------------------------------------------------------ escape menu
 
-function EscMenu() {
+function EscMenu({ mobile }: { mobile: boolean }) {
   const open = useStore((s) => s.escMenu);
   const [view, setView] = useState<'main' | 'settings' | 'avatar'>('main');
   useEffect(() => {
@@ -408,6 +415,7 @@ function EscMenu() {
           <button className="px-btn alt" onClick={() => setView('avatar')}>
             Customize avatar
           </button>
+          {mobile && <button className="px-btn alt" onClick={() => void enterLandscape()}>Landscape fullscreen</button>}
           <button className="px-btn alt" onClick={() => setView('settings')}>
             Settings
           </button>
@@ -429,21 +437,50 @@ function EscMenu() {
 
 // ------------------------------------------------------------------ root
 
-export function HUD() {
+function MobileTools({ net, area }: { net: NetClient | null; area: string }) {
+  const [tool, setTool] = useState<'chat' | 'emotes' | 'voice' | null>(null);
+  const [micLive, setMicLive] = useState(false);
+  const toggle = (next: typeof tool) => setTool(tool === next ? null : next);
+
+  return (
+    <>
+      <nav className="mobile-tools" aria-label="Campus tools">
+        <button className="px-panel-dark" aria-expanded={tool === 'chat'} onClick={() => toggle('chat')}>Chat</button>
+        <button className="px-panel-dark" aria-expanded={tool === 'emotes'} onClick={() => toggle('emotes')}>Emotes</button>
+        {area === 'campus' && <button className="px-panel-dark" onClick={() => { setTool(null); store.set({ bigMap: true }); }}>Map</button>}
+        {net && <button className="px-panel-dark" aria-expanded={tool === 'voice'} onClick={() => toggle('voice')}>{micLive ? 'Mic live' : 'Voice'}</button>}
+      </nav>
+      {tool === 'chat' && <section className="mobile-drawer px-panel-dark" aria-label="Nearby chat"><ChatBox mobile /></section>}
+      {tool === 'emotes' && <section className="mobile-drawer px-panel-dark" aria-label="Emotes"><EmoteBar mobile onPick={() => setTool(null)} /></section>}
+      {net && (
+        <section className="mobile-drawer px-panel-dark" aria-label="Voice chat" hidden={tool !== 'voice'}>
+          <VoiceControls net={net} compact onMicLive={setMicLive} />
+        </section>
+      )}
+      <TouchControls toolsOpen={tool !== null} />
+    </>
+  );
+}
+
+export function HUD({ mobile, net }: { mobile: boolean; net: NetClient | null }) {
   const campus = useState(() => buildCampus())[0];
   const area = useStore((s) => s.area);
   return (
-    <div className="pointer-events-none absolute inset-0 font-pixel">
+    <div className="pointer-events-none absolute inset-0 font-pixel mobile-hud">
       <ProfileCard />
       <TopRight />
       <Toasts />
       <Banner />
-      <ChatBox />
-      <EmoteBar />
-      {area === 'campus' && <Minimap map={campus} />}
-      <TouchControls />
+      {mobile ? <MobileTools net={net} area={area} /> : (
+        <>
+          <ChatBox />
+          <EmoteBar />
+          {net && <VoiceControls net={net} />}
+        </>
+      )}
+      {area === 'campus' && <Minimap map={campus} mobile={mobile} />}
       <Panels />
-      <EscMenu />
+      <EscMenu mobile={mobile} />
     </div>
   );
 }

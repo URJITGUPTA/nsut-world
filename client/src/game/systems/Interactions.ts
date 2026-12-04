@@ -96,9 +96,9 @@ export class Interactions {
     return best;
   }
 
-  show(t: Target | null, px = 0, py = 0) {
+  show(t: Target | null, px = 0, py = 0, showPrompt = true) {
     this.current = t;
-    if (!t) {
+    if (!t || !showPrompt) {
       this.prompt.setVisible(false);
       return;
     }

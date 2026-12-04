@@ -34,7 +34,7 @@ const PORT = Number((DEV ? process.env.GAME_PORT : process.env.PORT) ?? 3001);
 const DIST = resolve(here, '../../client/dist');
 
 // ------------------------------------------------------------------ HTTP (static + health)
-const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 const http = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');

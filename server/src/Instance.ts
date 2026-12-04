@@ -476,7 +476,7 @@ export class Instance {
       p.vehicle = id;
       p.passengerSeat = seat;
       this.syncPassenger(p, v);
-      return { ok: true, x: p.x, y: p.y, dir: p.dir, passengerSeat: seat, message: 'Riding along. Press E to get out when stopped.' };
+      return { ok: true, x: p.x, y: p.y, dir: p.dir, passengerSeat: seat, message: 'Riding along. You can get out when the vehicle stops.' };
     }
     v.rider = p.id;
     v.lastUsed = Date.now();
@@ -486,7 +486,7 @@ export class Instance {
     p.dir = v.dir;
     p.moveBudget = 0;
     p.lastMoveAt = Date.now();
-    const hint = v.kind === 'car' ? 'Engine on. Cars stay on roads. H to honk, E to park.' : v.kind === 'scooter' ? 'Scooter started. H to honk, E to park.' : 'Ring ring! H for the bell, E to park.';
+    const hint = v.kind === 'car' ? 'Engine on. Cars stay on roads.' : v.kind === 'scooter' ? 'Scooter started.' : 'Ring ring!';
     return { ok: true, x: v.x, y: v.y, dir: v.dir, message: hint };
   }
 

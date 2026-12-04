@@ -1,3 +1,4 @@
+import { enterLandscape, useTouchDevice } from './mobile';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCampus } from '@nsut/shared';
 import { renderOverview } from '../game/art/overview';
@@ -36,12 +37,14 @@ export function MainMenu() {
   const profile = useStore((s) => s.profile);
   const [modal, setModal] = useState<'settings' | 'about' | null>(null);
   const [name, setName] = useState(profile.name);
+  const mobile = useTouchDevice();
   const canPlay = name.trim().length >= 2;
 
   useEffect(() => setName(profile.name), [profile.name]);
 
   const play = () => {
     if (!canPlay) return;
+    if (mobile && matchMedia('(orientation: portrait)').matches) void enterLandscape();
     const p = { ...profile, name: name.trim().slice(0, 16) };
     store.set({ profile: p, screen: 'game' });
     try {
@@ -54,7 +57,7 @@ export function MainMenu() {
   return (
     <div className="relative h-full w-full">
       <Backdrop />
-      <div className="relative z-10 flex h-full flex-col items-center justify-center gap-8 px-4">
+      <div className="relative z-10 menu-content flex h-full flex-col items-center justify-center gap-8 px-4">
         <div className="text-center">
           <div className="font-display text-[10px] tracking-[0.3em] text-mustard-400 sm:text-xs">NETAJI SUBHAS UNIVERSITY OF TECHNOLOGY · DWARKA</div>
           <h1 className="mt-3 font-display text-5xl leading-none text-cream-50 drop-shadow-[4px_4px_0_#7a1f2e] sm:text-7xl" style={{ WebkitTextStroke: '2px #2a2230' }}>
@@ -75,7 +78,7 @@ export function MainMenu() {
               placeholder="e.g. Aarav_CSE"
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && play()}
-              autoFocus
+              autoFocus={!mobile}
             />
           </label>
           <button className="px-btn gold w-full text-base" disabled={!canPlay} onClick={play} style={{ opacity: canPlay ? 1 : 0.6 }}>
@@ -93,7 +96,7 @@ export function MainMenu() {
             </button>
           </div>
         </div>
-        <p className="font-display text-[10px] text-cream-200/70">WASD / ARROWS · SHIFT RUN · E INTERACT · H HORN · ENTER CHAT · 1–9 EMOTES · M MAP</p>
+        <p className="font-display text-[10px] text-cream-200/70">{mobile ? 'Move with the joystick. Tap the action that appears nearby.' : 'WASD / ARROWS · SHIFT RUN · E INTERACT · H HORN · ENTER CHAT · 1–9 EMOTES · M MAP'}</p>
       </div>
 
       {modal === 'settings' && (

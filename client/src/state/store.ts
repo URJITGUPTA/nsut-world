@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type ChatMsg, type Notice, type WorldState } from '@nsut/shared';
+import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type ChatMsg, type Notice, type VehicleKind, type WorldState } from '@nsut/shared';
 
 export type Panel =
   | { kind: 'menu'; objectId: string; menuId: string }
@@ -13,6 +13,7 @@ export interface Settings {
   showNames: boolean;
   zoom: 0 | 2 | 3 | 4;
   reducedMotion: boolean;
+  touchDpad: boolean;
 }
 
 export interface MiniDot {
@@ -49,7 +50,9 @@ export interface GameStore {
   bigMap: boolean;
   score: [number, number];
   banner: string | null;
-  riding: boolean;
+  driverVehicle: VehicleKind | null;
+  passenger: boolean;
+  interactionBlocked: boolean;
   sitting: boolean;
 }
 
@@ -77,7 +80,7 @@ export function persist(key: 'profile' | 'settings', value: unknown) {
 let state: GameStore = {
   screen: 'menu',
   profile: load(PROFILE_KEY, { name: '', avatar: { ...DEFAULT_AVATAR } }),
-  settings: load<Settings>(SETTINGS_KEY, { volume: 0.6, ambience: true, showNames: true, zoom: 0, reducedMotion: false }),
+  settings: load<Settings>(SETTINGS_KEY, { volume: 0.6, ambience: true, showNames: true, zoom: 0, reducedMotion: false, touchDpad: false }),
   connection: 'idle',
   connError: null,
   selfId: null,
@@ -100,7 +103,9 @@ let state: GameStore = {
   bigMap: false,
   score: [0, 0],
   banner: null,
-  riding: false,
+  driverVehicle: null,
+  passenger: false,
+  interactionBlocked: false,
   sitting: false,
 };
 

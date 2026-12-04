@@ -3,7 +3,7 @@ import type { VoicePeer } from '@nsut/shared';
 import type { NetClient } from '../net/NetClient';
 import { VoiceClient } from '../net/VoiceClient';
 
-export function VoiceControls({ net }: { net: NetClient }) {
+export function VoiceControls({ net, compact, onMicLive }: { net: NetClient; compact?: boolean; onMicLive?: (live: boolean) => void }) {
   const voice = useRef<VoiceClient | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -17,6 +17,9 @@ export function VoiceControls({ net }: { net: NetClient }) {
     voice.current?.dispose();
     voice.current = null;
   }, []);
+
+  const micLive = enabled && !micMuted && peers.length > 0;
+  useEffect(() => onMicLive?.(micLive), [micLive, onMicLive]);
 
   async function toggle() {
     setError('');
@@ -59,7 +62,7 @@ export function VoiceControls({ net }: { net: NetClient }) {
   }
 
   return (
-    <div className="px-panel-dark absolute bottom-48 right-3 z-30 max-w-[200px] space-y-1.5 p-2 text-sm text-cream-100 sm:bottom-36">
+    <div className={compact ? 'space-y-1.5 text-sm' : 'pointer-events-auto px-panel-dark absolute bottom-48 right-3 z-30 max-w-[200px] space-y-1.5 p-2 text-sm text-cream-100 sm:bottom-36'}>
       <div className="flex flex-wrap gap-1.5">
         <button className="px-btn alt px-2 text-[10px]" disabled={starting} onClick={() => void toggle()}>
           {starting ? 'Requesting mic…' : enabled ? 'Turn voice off' : 'Enable voice'}

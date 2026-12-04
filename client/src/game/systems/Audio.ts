@@ -23,7 +23,7 @@ export class AudioManager {
 
   start() {
     if (this.ctx) {
-      void this.ctx.resume();
+      if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
       return;
     }
     try {

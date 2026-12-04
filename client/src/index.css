@@ -189,3 +189,244 @@ canvas {
 .scroll-thin::-webkit-scrollbar-thumb {
   background: #5a4a62;
 }
+
+.touch-game {
+  --touch-top: max(0.5rem, env(safe-area-inset-top));
+  --touch-right: max(0.75rem, env(safe-area-inset-right));
+  --touch-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  --touch-left: max(0.75rem, env(safe-area-inset-left));
+}
+
+.touch-game .mobile-hud {
+  inset: var(--touch-top) var(--touch-right) var(--touch-bottom) var(--touch-left);
+}
+
+.touch-game .mobile-hud button,
+.touch-game .portrait-hint button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.touch-game button:focus-visible {
+  outline: 3px solid var(--mustard);
+  outline-offset: 2px;
+}
+
+.touch-game button:disabled {
+  opacity: 0.65;
+}
+
+.mobile-move,
+.mobile-actions,
+.mobile-tools,
+.mobile-drawer {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.mobile-move {
+  bottom: 3.6rem;
+  left: 0;
+  z-index: 22;
+  touch-action: none;
+}
+
+.mobile-stick {
+  width: clamp(90px, 26dvh, 112px);
+  aspect-ratio: 1;
+  border: 3px solid #e5dabf;
+  border-radius: 50%;
+  background: rgba(31, 25, 37, 0.78);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.mobile-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 42%;
+  aspect-ratio: 1;
+  pointer-events: none;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--cream);
+}
+
+.mobile-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 5px;
+}
+
+.mobile-dpad > :first-child {
+  grid-column: 2;
+}
+
+.mobile-dpad > :nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.mobile-actions {
+  right: 0;
+  bottom: 3.6rem;
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+  z-index: 22;
+  max-width: min(45vw, 16rem);
+  text-align: center;
+}
+
+.mobile-actions button {
+  max-width: 100%;
+  padding-inline: 12px;
+  font-size: clamp(11px, 2.7vw, 15px);
+  overflow-wrap: break-word;
+}
+
+.mobile-tools {
+  bottom: var(--keyboard-inset, 0px);
+  left: 50%;
+  z-index: 23;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+.mobile-tools button {
+  padding-inline: 8px;
+  font-size: 15px;
+}
+
+.mobile-drawer {
+  bottom: calc(3.6rem + var(--keyboard-inset, 0px));
+  left: 50%;
+  z-index: 25;
+  width: min(24rem, 100%);
+  max-height: max(56px, calc(var(--visible-height, 100dvh) - 6.5rem));
+  padding: 10px;
+  overflow: auto;
+  transform: translateX(-50%);
+}
+
+.mobile-chat .scroll-thin {
+  max-height: min(6rem, max(0px, calc(var(--visible-height, 100dvh) - 12rem)));
+}
+
+.mobile-emotes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  justify-items: center;
+  gap: 7px;
+}
+
+.touch-game [role='dialog'] {
+  max-height: 85dvh;
+}
+
+.touch-game [role='dialog'] > .scroll-thin {
+  max-height: calc(85dvh - 60px);
+}
+
+.touch-game canvas {
+  touch-action: none;
+}
+
+.portrait-hint {
+  position: absolute;
+  z-index: 31;
+  top: calc(var(--touch-top) + 7rem);
+  left: 50%;
+  width: min(20rem, calc(100% - 2rem));
+  padding: 0.75rem;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.portrait-hint > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.portrait-hint button {
+  padding-inline: 8px;
+  font-size: 11px;
+}
+
+@media (orientation: landscape) {
+  .portrait-hint {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) and (hover: none) {
+  .menu-content {
+    justify-content: safe center;
+    overflow: auto;
+    padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+    padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+  }
+
+  .menu-content .px-btn {
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) and (hover: none) and (orientation: landscape) {
+  .menu-content {
+    display: grid;
+    grid-template-columns: minmax(0, 19rem) minmax(0, 22rem);
+    align-content: safe center;
+    gap: 1rem;
+  }
+
+  .menu-content h1 {
+    font-size: clamp(2.5rem, 12dvh, 4.25rem);
+  }
+
+  .menu-content > p {
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+
+  .menu-content > .px-panel {
+    gap: 0.65rem;
+    padding: 1rem;
+  }
+}
+
+.touch-game input:not([type='range']) {
+  min-width: 0;
+  font-size: 16px;
+}
+
+@media (pointer: coarse) and (hover: none) {
+  .avatar-editor {
+    align-items: safe center;
+    padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+  }
+
+  .avatar-editor button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .touch-game .mobile-clock {
+    justify-content: center;
+    padding-inline: 5px;
+  }
+
+  .touch-game .mobile-clock > div {
+    display: none;
+  }
+
+  .touch-game .mobile-profile {
+    left: 0;
+    width: min(210px, calc(100% - 115px));
+  }
+}
