@@ -11,7 +11,7 @@ interface Style {
   trim: string;
   brick?: boolean;
   facadeH: number;
-  windows: 'grid' | 'tall' | 'glass' | 'balcony' | 'small' | 'shop';
+  windows: 'grid' | 'tall' | 'glass' | 'balcony' | 'arcade' | 'small' | 'shop';
   roof: 'terrace' | 'sheet' | 'solar' | 'skylight';
   doorColor: string;
   /** Sheet-roof colours [dark, mid, light]; defaults to grey metal. */
@@ -25,6 +25,7 @@ const STYLES: Record<string, Style> = {
   glass: { wall: '#e4e2dc', wallDark: '#c9c6bd', trim: P.brick, facadeH: 60, windows: 'glass', roof: 'solar', doorColor: P.glassDark },
   canteen: { wall: '#e3a95e', wallDark: '#c98f47', trim: P.cream, facadeH: 48, windows: 'shop', roof: 'terrace', doorColor: P.woodDark },
   sports: { wall: '#e8ecef', wallDark: '#c4ccd3', trim: '#2f5e9e', facadeH: 48, windows: 'small', roof: 'sheet', doorColor: '#2f5e9e' },
+  boyshostel: { wall: '#a45b47', wallDark: '#774137', trim: '#d3b6a0', brick: true, facadeH: 64, windows: 'arcade', roof: 'terrace', doorColor: '#483331' },
   hostel: { wall: '#e8d596', wallDark: '#cdb877', trim: P.cream, facadeH: 60, windows: 'balcony', roof: 'terrace', doorColor: P.woodDark },
   hostelg: { wall: '#e6b6a6', wallDark: '#cc9a89', trim: P.cream, facadeH: 60, windows: 'balcony', roof: 'terrace', doorColor: P.woodDark },
   service: { wall: '#c9c4b8', wallDark: '#aba597', trim: '#e6e1d6', facadeH: 28, windows: 'small', roof: 'terrace', doorColor: '#5d6168' },
@@ -125,6 +126,22 @@ function drawRoof(g: Ctx, W: number, roofH: number, s: Style, o: MapObject, seed
     }
     rect(g, cx - 14, cy, 28, 2, P.glassDark);
   }
+  if (s.windows === 'arcade') {
+    brickTexture(g, 0, 0, W, 5, s);
+    brickTexture(g, 0, 0, 4, roofH, s);
+    brickTexture(g, W - 4, 0, 4, roofH, s);
+    rect(g, 0, roofH - 5, W, 5, s.wallDark);
+    if (roofH >= 45) {
+      // Recessed court framed by red-brick parapets on the terrace.
+      const cw = Math.floor(W * 0.37), ch = Math.floor(roofH * 0.43);
+      const cx = Math.floor((W - cw) / 2), cy = Math.floor((roofH - ch) / 2);
+      brickTexture(g, cx - 3, cy - 3, cw + 6, ch + 6, s);
+      rect(g, cx, cy, cw, ch, '#49413a');
+      rect(g, cx + 4, cy + 3, cw - 6, ch - 7, '#817b67');
+      rect(g, cx + 8, cy + 6, cw - 14, ch - 13, '#7d8d5d');
+    }
+  }
+
   // Rooftop clutter — water tanks are a signature of Delhi skylines.
   const tanks = Math.max(1, Math.floor(W / 70));
   for (let i = 0; i < tanks; i++) waterTank(g, W - 18 - i * 16, -6);
@@ -134,7 +151,7 @@ function drawRoof(g: Ctx, W: number, roofH: number, s: Style, o: MapObject, seed
     for (let x = Math.floor(W * 0.68); x < W - 20; x += 22) acUnit(g, x, roofH - 16);
   }
   if (s.roof !== 'solar') for (let x = 30; x < W - 40; x += 34 + Math.floor(r() * 20)) acUnit(g, x, roofH - 14);
-  if (o.style === 'hostel' || o.style === 'hostelg') clothesline(g, 26, 6, Math.min(60, W - 50), seed + 3);
+  if (o.style === 'hostel' || o.style === 'hostelg' || o.style === 'boyshostel') clothesline(g, 26, 6, Math.min(60, W - 50), seed + 3);
 }
 
 function windowAt(g: Ctx, lit: Ctx, x: number, y: number, w: number, h: number, s: Style, isLit: boolean) {
@@ -161,7 +178,34 @@ function drawFacade(g: Ctx, lit: Ctx, W: number, y0: number, s: Style, o: MapObj
   const avoidDoor = (x: number, w: number) => x + w > doorX - 6 && x < doorX + TILE + 6;
   const rows = [y0 + 5, y0 + Math.floor(H / 2) + 4];
 
-  if (s.windows === 'glass') {
+  if (s.windows === 'arcade') {
+    const floors = 3;
+    const spacing = Math.floor((H - 19) / floors);
+    const bays = Math.max(3, Math.round(W / 38));
+    const bayW = (W - 10) / bays;
+    for (let floor = 0; floor < floors; floor++) {
+      const y = y0 + 2 + spacing * floor;
+      rect(g, 0, y, W, 2, '#363039');
+      for (let bay = 0; bay < bays; bay++) {
+        const x = Math.round(8 + bay * bayW);
+        const w = Math.floor(bayW) - 6;
+        rect(g, x - 1, y + 4, w + 2, 2, s.trim);
+        rect(g, x, y + 6, w, spacing - 8, '#362b2a');
+        rect(g, x + 1, y + 6, w - 2, 2, '#252022');
+        rect(g, x - 1, y + spacing - 2, w + 2, 1, '#c7a690');
+      }
+    }
+    const base = y0 + H - 15;
+    rect(g, 0, base - 3, W, 2, '#363039');
+    rect(g, 0, base + 9, W, 6, '#bbab97');
+    for (let bay = 0; bay < bays; bay++) {
+      const x = Math.round(8 + bay * bayW), w = Math.floor(bayW) - 6;
+      if (avoidDoor(x, w)) continue;
+      rect(g, x, base, w, 10, '#392e2b');
+      for (let i = 3; i < w - 1; i += 4) rect(g, x + i, base, 1, 10, '#756056');
+      if (hash2(bay, 0, seed) > 0.7) rect(lit, x + 2, base + 1, w - 4, 7, '#dfb77d');
+    }
+  } else if (s.windows === 'glass') {
     // Curtain wall glazing with brick fins (APJ block)
     for (const [ri, ry] of rows.entries()) {
       const h = Math.floor(H / 2) - 10;
@@ -279,7 +323,7 @@ export function drawBuilding(o: MapObject): BuildingArt {
   g.restore();
   lg.restore();
   outline(c);
-  const art = { canvas: c, lit: lc, ox: pad, oy: BUILDING_TOP + pad, signY: roofH + 3 };
+  const art = { canvas: c, lit: lc, ox: pad, oy: BUILDING_TOP + pad, signY: roofH + (o.style === 'boyshostel' ? -8 : 3) };
   artCache.set(key, art);
   return art;
 }

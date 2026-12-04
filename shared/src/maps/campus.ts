@@ -180,9 +180,17 @@ const ENTERABLE: InteriorDef[] = [
   { match: 'Training and Placement Building', id: 'tnp', layout: 'lab', style: 'brick', name: 'Training & Placement', minW: 8, minH: 7 },
   { match: 'Medical Centre', id: 'medical', layout: 'admin', style: 'health', minW: 7, minH: 6 },
   { match: 'Guest House', id: 'guesthouse', layout: 'hostel', style: 'quarters', minW: 9, minH: 6 },
-  { match: 'J. C. Bose Hostel', id: 'jcbose', layout: 'hostel', style: 'hostel', minW: 9, minH: 7 },
+  { match: 'J. C. Bose Hostel', id: 'jcbose', layout: 'hostel', style: 'boyshostel', minW: 9, minH: 7 },
   { match: 'Kaveri Hostel', id: 'kaveri', layout: 'hostel', style: 'hostel', minW: 9, minH: 7 },
   { match: 'Alaknanda Hostel', id: 'alaknanda', layout: 'hostel', style: 'hostel', minW: 9, minH: 7 },
+];
+
+// Footprints simplified to two rectangular wings on the campus tile grid.
+const BOYS_HOSTELS = [
+  { id: 'ramanujan', name: 'Ramanujan Hostel', main: { x: 33, y: 80, w: 17, h: 7 }, wing: { x: 41, y: 70, w: 9, h: 10 } },
+  { id: 'raman', name: 'Raman Hostel', main: { x: 57, y: 75, w: 18, h: 9 }, wing: { x: 56, y: 67, w: 11, h: 8 } },
+  { id: 'aryabhata', name: 'Aryabhata Hostel', main: { x: 46, y: 101, w: 10, h: 10 }, wing: { x: 39, y: 93, w: 15, h: 8 } },
+  { id: 'bhaskara', name: 'Bhaskara Hostel', main: { x: 62, y: 99, w: 8, h: 8 }, wing: { x: 62, y: 90, w: 15, h: 9 } },
 ];
 
 const SERVICE = /Substation|Pump House|PWD|Water Treatment|CCTV/;
@@ -358,6 +366,15 @@ function planBuildings() {
     mark(block);
     specs.push({ id: 'design', name: 'Department of Design', ...hall, style: 'design', doorDx: Math.floor(hall.w / 2), target: 'design', layout: 'studio', source: 'manual', verified: false, note });
     specs.push({ id: 'design_block', name: 'Department of Design', ...block, style: 'brick', label: false, source: 'manual', verified: false, note });
+  }
+
+  // Boys' hostels south of J. C. Bose, aligned to the roads in the reference maps.
+  for (const { id, name, main, wing } of BOYS_HOSTELS) {
+    const note = 'Position and wing layout based on the supplied campus map references, simplified to tiles.';
+    mark(main);
+    mark(wing);
+    specs.push({ id, name, ...main, style: 'boyshostel', doorDx: Math.floor(main.w / 2), target: id, layout: 'hostel', source: 'manual', verified: false, note });
+    specs.push({ id: `${id}_wing`, name, ...wing, style: 'boyshostel', label: false, source: 'manual', verified: false, note });
   }
 
   // 5. Placeholders: academic blocks are not mapped in OSM yet.
