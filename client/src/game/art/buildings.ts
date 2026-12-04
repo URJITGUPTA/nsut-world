@@ -323,6 +323,7 @@ export function drawBuilding(o: MapObject): BuildingArt {
     const side = right && o.doorDx !== undefined ? { ...o, doorDx: o.h - 1 - o.doorDx } : o;
     drawRoof(g, footprintH, roofH, sideStyle, side, seed);
     drawFacade(g, lg, footprintH, roofH, sideStyle, side, seed);
+    if (o.style === 'admin') drawAdminTower(g, lg, footprintH, roofH, sideStyle);
     outline(canvas);
     const art = { canvas, lit, ox, oy: pad, signY: Math.floor(footprintH / 2) - 5 };
     artCache.set(key, art);

@@ -168,11 +168,12 @@ interface InteriorDef {
   name?: string;
   minW: number;
   minH: number;
+  doorSide?: BuildingSpec['doorSide'];
 }
 
 /** OSM buildings that can be entered, matched by their OSM name. */
 const ENTERABLE: InteriorDef[] = [
-  { match: 'Admin Block', id: 'admin', layout: 'admin', style: 'admin', name: 'Administrative Block', minW: 10, minH: 9 },
+  { match: 'Admin Block', id: 'admin', layout: 'admin', style: 'admin', name: 'Administrative Block', minW: 10, minH: 9, doorSide: 'left' },
   { match: 'Dr AP.J Abdul Kalam Lecture Theatre Complex', id: 'apj', layout: 'lab', style: 'glass', name: 'APJ Abdul Kalam LT Complex', minW: 12, minH: 9 },
   { match: 'Smart Class', id: 'smartclass', layout: 'classroom', style: 'brick', minW: 8, minH: 7 },
   { match: "Students' Centre", id: 'canteen', layout: 'canteen', style: 'canteen', minW: 9, minH: 6 },
@@ -193,6 +194,9 @@ const BOYS_HOSTELS = [
   { id: 'aryabhata', name: 'Aryabhata Hostel', main: { x: 46, y: 101, w: 10, h: 10 }, wing: { x: 39, y: 93, w: 15, h: 8 } },
   { id: 'bhaskara', name: 'Bhaskara Hostel', main: { x: 62, y: 99, w: 8, h: 8 }, wing: { x: 62, y: 90, w: 15, h: 9 } },
 ] satisfies { id: string; name: string; main: Rect; wing: Rect; doorSide?: BuildingSpec['doorSide'] }[];
+
+// The small mapped kiosk north of the Admin Block matches the café in the reference.
+const NESCAFE = { osmId: 370679007, x: 69, y: 177 };
 
 const SERVICE = /Substation|Pump House|PWD|Water Treatment|CCTV/;
 
@@ -283,7 +287,7 @@ function planBuildings() {
       if (spot) r = spot;
     }
     mark(r);
-    specs.push({ id: def.id, name: def.name ?? def.match, x: r.x, y: r.y, w: r.w, h: r.h, style: def.style, doorDx: Math.floor(r.w / 2), target: def.id, layout: def.layout, source: 'osm', osmId, verified: true });
+    specs.push({ id: def.id, name: def.name ?? def.match, x: r.x, y: r.y, w: r.w, h: r.h, style: def.style, doorDx: Math.floor((def.doorSide ? r.h : r.w) / 2), doorSide: def.doorSide, target: def.id, layout: def.layout, source: 'osm', osmId, verified: true });
     // Other wings of the same building stay as solid, unlabelled parts.
     for (const p of extraParts) {
       if (p.w < 2 || p.h < 2) continue;
@@ -317,7 +321,7 @@ function planBuildings() {
 
   // 3. Everything else from OSM: rendered as-is, not enterable.
   for (const [osmId, ps] of groups) {
-    if (used.has(osmId)) continue;
+    if (used.has(osmId) || osmId === NESCAFE.osmId) continue;
     for (const p of ps) {
       if (p.name === 'Guard House') {
         guardHuts.push(p);
@@ -411,9 +415,25 @@ const doorOf = (id: string) => {
   return b && b.doorDx !== undefined ? doorApproach(b) : null;
 };
 
+const adminYard = () => {
+  const block = BUILDINGS.find((s) => s.id === 'admin');
+  return block ? { x: block.x + Math.floor(block.w / 2), y: block.y + block.h } : null;
+};
+
 function place(b: AreaBuilder) {
   for (const spec of BUILDINGS) b.building(spec);
   b.connectDoors();
+  const cafe = b.prop('nescafe', NESCAFE.x, NESCAFE.y, {
+    id: 'nescafe',
+    target: 'nescafe',
+    source: 'manual',
+    note: 'Kiosk location identified from the supplied campus references.',
+  });
+  for (let x = cafe.x; x < cafe.x + cafe.w; x++) {
+    const y = cafe.y + cafe.h;
+    if (SOFT.has(b.get(x, y))) b.set(x, y, T.Path);
+  }
+  LANDMARKS.nescafe = { x: cafe.x + cafe.w / 2, y: cafe.y + cafe.h };
 
   /** Place a prop at the nearest valid spot to (cx, cy). */
   const near = (type: string, cx: number, cy: number, extra = {}, radius = 6) => {
@@ -453,8 +473,8 @@ function place(b: AreaBuilder) {
   const physio = point('Physiotherapy Centre');
   near('sign', physio.x, physio.y, { name: 'Physiotherapy Centre', text: 'NSUT Physiotherapy Centre.' });
 
-  // Banks are inside the Admin Block (OSM level -1): ATM and notice board out front.
-  const admin = doorOf('admin');
+  // Keep the ATM, notice board and parking in the south yard, clear of the flag-side approach.
+  const admin = adminYard();
   if (admin) {
     near('atm', admin.x + 3, admin.y + 1, { name: 'SBI ATM' });
     near('notice', admin.x - 4, admin.y + 1, { name: 'Main Notice Board' });
@@ -530,9 +550,10 @@ function place(b: AreaBuilder) {
       near('cooler', yard.x + 3, yard.y);
     }
     if (['apj', 'smartclass', 'fashion', 'tnp', 'library', 'canteen', 'admin', 'acad1', 'acad2', 'design'].includes(s.id)) {
-      near('cyclestand', d.x + 3, d.y + 2);
-      near('bench', d.x - 4, d.y + 2);
-      near('bin', d.x - 2, d.y + 1);
+      const yard = s.id === 'admin' ? adminYard() ?? d : d;
+      near('cyclestand', yard.x + 3, yard.y + 2);
+      near('bench', yard.x - 4, yard.y + 2);
+      near('bin', yard.x - 2, yard.y + 1);
     }
     if (s.id === 'apj' || s.id === 'library') near('vending', d.x + 2, d.y, { target: 'vending' });
     if (s.id === 'sac') near('cooler', d.x + 2, d.y);
@@ -554,7 +575,7 @@ function place(b: AreaBuilder) {
   const scooterColors = ['#2f5e9e', '#c0392b', '#e0a82e', '#2e7d5b', '#e58fb0', '#7a1f2e'];
   let si = 0;
   for (const id of ['jcbose', 'kaveri', 'alaknanda', 'gh3', 'canteen', 'apj', 'admin']) {
-    const d = doorOf(id);
+    const d = id === 'admin' ? adminYard() : doorOf(id);
     if (!d) continue;
     for (const [dx, dy] of [[-3, 2], [3, 3], [-4, 3], [4, 1], [0, 4]]) {
       const x = d.x + dx,

@@ -11,6 +11,14 @@ export interface MenuItem {
 }
 
 export const MENUS: Record<string, { title: string; items: MenuItem[] }> = {
+  nescafe: {
+    title: 'Nescafé',
+    items: [
+      { id: 'hotcoffee', name: 'Hot Coffee', price: 30, icon: 'coffee', verb: 'drink' },
+      { id: 'coldcoffee', name: 'Cold Coffee', price: 50, icon: 'glass', verb: 'drink' },
+      { id: 'maggi', name: 'Masala Maggi', price: 40, icon: 'bowl', verb: 'eat' },
+    ],
+  },
   canteen: {
     title: 'Main Canteen',
     items: [

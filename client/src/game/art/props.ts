@@ -235,6 +235,37 @@ const ART: Record<string, () => PropArt> = {
       for (let x = 4; x < 12; x += 2) rect(g, x, 18, 1, 2, P.steelDark);
       rect(g, 5, 23, 6, 1, P.black);
     }),
+  nescafe: () =>
+    make('nescafe', 60, 70, (g) => {
+      // Pale plinth, vertical timber siding, and a black service window.
+      rect(g, 5, 64, 50, 6, '#d5d1c5');
+      rect(g, 6, 22, 48, 42, '#8e5239');
+      for (let x = 7; x < 54; x += 3) {
+        rect(g, x, 24, 1, 39, '#734032');
+        rect(g, x + 1, 24, 1, 39, '#a9694a');
+      }
+      rect(g, 29, 31, 22, 26, '#201e24');
+      rect(g, 31, 33, 18, 7, '#393137');
+      rect(g, 31, 42, 18, 12, '#354350');
+      rect(g, 31, 53, 18, 2, '#5b6f75');
+      for (let x = 32; x < 49; x += 3) {
+        rect(g, x, 35, 2, 4, x % 2 ? '#e9b466' : '#bd624a');
+        rect(g, x, 49, 2, 4, x % 2 ? '#b7c183' : '#d6ad69');
+      }
+      rect(g, 8, 48, 20, 11, '#251e24');
+      rect(g, 15, 33, 7, 9, '#be3842');
+      rect(g, 11, 41, 8, 3, '#be3842');
+      g.fillStyle = '#fff2e5';
+      g.font = 'bold 5px monospace';
+      g.textAlign = 'center';
+      g.fillText('NESCAFÉ', 18, 55);
+      // Overhanging corrugated metal roof from the photo.
+      rect(g, 4, 3, 52, 4, '#c8cdd1');
+      rect(g, 1, 7, 58, 15, '#e0e4e6');
+      for (let x = 3; x < 58; x += 5) rect(g, x, 7, 1, 15, '#a5adb4');
+      rect(g, 0, 21, 60, 3, '#68727d');
+      rect(g, 3, 24, 54, 2, '#f4f1e8');
+    }, { light: { x: 29, y: 51, r: 44 } }),
   tapri: () =>
     make(
       'tapri',
