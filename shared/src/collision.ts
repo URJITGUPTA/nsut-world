@@ -39,9 +39,17 @@ export function distToObject(o: Pick<MapObject, 'x' | 'y' | 'w' | 'h'>, px: numb
   return Math.hypot(px - cx, py - cy);
 }
 
-/** Door tile rectangle for a building (bottom row, door column). */
-export function doorRect(o: MapObject) {
+/** Door tile on the building edge. */
+export function doorRect(o: Pick<MapObject, 'x' | 'y' | 'w' | 'h' | 'doorDx' | 'doorSide'>) {
+  if (o.doorSide) return { x: o.doorSide === 'left' ? o.x : o.x + o.w - 1, y: o.y + (o.doorDx ?? 0), w: 1, h: 1 };
   return { x: o.x + (o.doorDx ?? 0), y: o.y + o.h - 1, w: 1, h: 1 };
+}
+
+/** Walkable tile directly outside a building door. */
+export function doorApproach(o: Parameters<typeof doorRect>[0]) {
+  const { x, y } = doorRect(o);
+  if (o.doorSide) return { x: x + (o.doorSide === 'left' ? -1 : 1), y };
+  return { x, y: y + 1 };
 }
 
 /** Find the nearest walkable position to (x, y), spiralling outward. */

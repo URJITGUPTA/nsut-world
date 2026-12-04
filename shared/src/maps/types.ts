@@ -53,8 +53,9 @@ export interface MapObject {
   seats?: Seat[];
   /** Building facade style / prop colour variant. */
   style?: string;
-  /** Door column offset (tiles) for buildings. */
+  /** Door offset along the building edge, in tiles. */
   doorDx?: number;
+  doorSide?: 'left' | 'right';
   /** Text payload for signs / messages. */
   text?: string;
   /** Emits light at night. */
@@ -86,7 +87,7 @@ export interface AreaMap {
   spawn: { x: number; y: number };
   indoor: boolean;
   /** For interiors: where the exit leads. */
-  exit?: { area: string; x: number; y: number };
+  exit?: { area: string; x: number; y: number; dir?: Dir };
   /** Football field bounds in px (campus only). */
   field?: { x: number; y: number; w: number; h: number; goals: { x: number; y: number; w: number; h: number }[] };
   /** Spots where shared vehicles spawn (px; feet/rear-axle point). */

@@ -304,9 +304,31 @@ export function drawBuilding(o: MapObject): BuildingArt {
   const key = `${o.id}`;
   if (artCache.has(key)) return artCache.get(key)!;
   const s = STYLES[o.style ?? 'brick'] ?? STYLES.brick;
-  const W = o.w * TILE,
-    H = o.h * TILE;
+  const footprintW = o.w * TILE,
+    footprintH = o.h * TILE;
   const pad = 1;
+  if (o.doorSide) {
+    // Draw along the side edge so the facade and threshold face the road.
+    const right = o.doorSide === 'right';
+    const [canvas, g] = makeCanvas(footprintW + BUILDING_TOP + pad * 2, footprintH + pad * 2);
+    const [lit, lg] = makeCanvas(canvas.width, canvas.height);
+    const ox = pad + (right ? BUILDING_TOP : 0);
+    for (const context of [g, lg]) {
+      context.translate(ox + (right ? 0 : footprintW), pad + (right ? footprintH : 0));
+      context.rotate(right ? -Math.PI / 2 : Math.PI / 2);
+    }
+    const sideStyle = { ...s, facadeH: Math.min(s.facadeH, footprintW - 24) };
+    const roofH = footprintW - sideStyle.facadeH;
+    const seed = Math.floor(hash2(o.x, o.y) * 1e6);
+    const side = right && o.doorDx !== undefined ? { ...o, doorDx: o.h - 1 - o.doorDx } : o;
+    drawRoof(g, footprintH, roofH, sideStyle, side, seed);
+    drawFacade(g, lg, footprintH, roofH, sideStyle, side, seed);
+    outline(canvas);
+    const art = { canvas, lit, ox, oy: pad, signY: Math.floor(footprintH / 2) - 5 };
+    artCache.set(key, art);
+    return art;
+  }
+  const W = footprintW, H = footprintH;
   const [c, g] = makeCanvas(W + pad * 2, H + BUILDING_TOP + pad * 2);
   const [lc, lg] = makeCanvas(W + pad * 2, H + BUILDING_TOP + pad * 2);
   const seed = Math.floor(hash2(o.x, o.y) * 1e6);

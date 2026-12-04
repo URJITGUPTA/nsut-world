@@ -293,6 +293,7 @@ export class Instance {
       targetArea = map.exit.area;
       tx = map.exit.x;
       ty = map.exit.y;
+      tdir = map.exit.dir ?? tdir;
     } else {
       return { ok: false, error: 'That is not a door.' };
     }

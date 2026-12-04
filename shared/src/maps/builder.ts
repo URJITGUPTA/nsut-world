@@ -1,3 +1,4 @@
+import { doorApproach } from '../collision';
 import { TILE } from '../constants';
 import { propDef } from './props';
 import { T, isSolidTerrain } from './terrain';
@@ -23,8 +24,9 @@ export interface BuildingSpec {
   w: number;
   h: number;
   style: string;
-  /** Door column offset from x. Omit for buildings without an interior. */
+  /** Door offset along its edge. Omit for buildings without an interior. */
   doorDx?: number;
+  doorSide?: MapObject['doorSide'];
   /** Interior area id this door leads to. */
   target?: string;
   /** Interior layout key (see interiors.ts). */
@@ -48,7 +50,7 @@ export class AreaBuilder {
   readonly occupied: Uint8Array;
   /** Exact building footprints (no margin) — used for path routing. */
   readonly footprint: Uint8Array;
-  private pendingDoors: { x: number; y: number }[] = [];
+  private pendingDoors: { x: number; y: number; side?: MapObject['doorSide'] }[] = [];
   readonly objects: MapObject[] = [];
   readonly vehicleSpawns: VehicleSpawn[] = [];
   private counter = 0;
@@ -180,6 +182,7 @@ export class AreaBuilder {
       name: b.name,
       style: b.style,
       doorDx: b.doorDx,
+      doorSide: b.doorSide,
       target: b.target,
       interact: b.doorDx !== undefined && b.target ? 'door' : undefined,
       verified: b.verified ?? false,
@@ -192,7 +195,11 @@ export class AreaBuilder {
     for (let j = b.y; j < b.y + b.h; j++) for (let i = b.x; i < b.x + b.w; i++) if (this.inBounds(i, j)) this.footprint[j * this.width + i] = 1;
     // Clear terrain under the footprint to plaza so edges render cleanly.
     this.fill(T.Plaza, b.x, b.y, b.w, b.h);
-    if (b.doorDx !== undefined) this.pendingDoors.push({ x: b.x + b.doorDx, y: b.y + b.h });
+    if (b.doorDx !== undefined) {
+      const approach = doorApproach(b);
+      this.pendingDoors.push({ ...approach, side: b.doorSide });
+      if (b.doorSide) this.occupy(approach.x, approach.y, 1, 1);
+    }
     return o;
   }
 
@@ -221,8 +228,9 @@ export class AreaBuilder {
           break;
         }
         if (Math.abs(x - d.x) + Math.abs(y - d.y) > maxDist) continue;
-        // Prefer heading down first (doors face south), then sideways.
-        for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) {
+        const outward = d.side === 'left' ? -1 : 1;
+        const directions = d.side ? [[outward, 0], [0, 1], [0, -1], [-outward, 0]] : [[0, 1], [-1, 0], [1, 0], [0, -1]];
+        for (const [dx, dy] of directions) {
           const nx = x + dx,
             ny = y + dy;
           if (!this.inBounds(nx, ny)) continue;
@@ -242,7 +250,10 @@ export class AreaBuilder {
       }
       if (soft.has(this.terrain[start])) this.set(d.x, d.y, T.Path);
       // Widen the doorstep.
-      for (const dx of [-1, 1]) if (soft.has(this.get(d.x + dx, d.y)) && !this.footprint[d.y * W + d.x + dx]) this.set(d.x + dx, d.y, T.Path);
+      for (const offset of [-1, 1]) {
+        const x = d.x + (d.side ? 0 : offset), y = d.y + (d.side ? offset : 0);
+        if (soft.has(this.get(x, y)) && !this.footprint[y * W + x]) this.set(x, y, T.Path);
+      }
     }
     this.pendingDoors = [];
   }

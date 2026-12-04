@@ -1,6 +1,6 @@
 // Sanity checks: every door/seat/spawn/exit is reachable from the spawn.
 import { TILE } from '../src/constants';
-import { isBlocked } from '../src/collision';
+import { doorApproach, isBlocked } from '../src/collision';
 import { AREA_IDS, getArea } from '../src/maps/registry';
 let bad = 0;
 for (const id of AREA_IDS) {
@@ -14,7 +14,7 @@ for (const id of AREA_IDS) {
   const reach = (px: number, py: number) => seen[Math.floor((py-1)/TILE)*m.width+Math.floor(px/TILE)] === 1;
   for (const o of m.objects) {
     if (o.type === 'building' && o.doorDx !== undefined) {
-      const tx = o.x + o.doorDx, ty = o.y + o.h;
+      const { x: tx, y: ty } = doorApproach(o);
       if (!seen[ty*m.width+tx]) { console.log(id, 'door unreachable', o.id); bad++; }
     }
     for (const s of o.seats ?? []) if (!reach(s.standX, s.standY) || isBlocked(m, s.standX, s.standY)) { console.log(id, 'seat stand blocked', o.id, s); bad++; }

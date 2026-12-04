@@ -1,3 +1,4 @@
+import { doorApproach } from '../collision';
 import { TILE } from '../constants';
 import { AreaBuilder } from './builder';
 import { BUILDINGS } from './campus';
@@ -202,13 +203,12 @@ export function buildInterior(id: string): AreaMap | null {
     interact: 'exit',
     name: 'Exit to campus',
   });
-  const doorX = (building.x + building.doorDx) * TILE + TILE / 2;
-  const doorY = (building.y + building.h) * TILE + 12;
+  const outside = doorApproach(building);
   const map = b.finalize({
     name: building.name,
     spawn: { x: (ex + 1) * TILE, y: (h - 3) * TILE + 10 },
     indoor: true,
-    exit: { area: 'campus', x: doorX, y: doorY },
+    exit: { area: 'campus', x: (outside.x + 0.5) * TILE, y: outside.y * TILE + 12, dir: building.doorSide },
   });
   cache.set(id, map);
   return map;

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { TILE, type AreaMap, type MapObject } from '@nsut/shared';
+import { TILE, doorRect, type AreaMap, type MapObject } from '@nsut/shared';
 import { BUILDING_TOP } from '../art/buildings';
 import { TILESET_KEY, buildTileData } from '../art/tiles';
 import { ensureBuildingTexture, ensurePropTexture } from '../textures';
@@ -85,7 +85,8 @@ export class AreaView {
       this.objects.push(label);
     }
     if (o.doorDx !== undefined) {
-      this.lights.push({ x: (o.x + o.doorDx) * TILE + 8, y: bottom - 6, r: 34 });
+      const door = doorRect(o);
+      this.lights.push({ x: (door.x + 0.5) * TILE, y: (door.y + 1) * TILE - 6, r: 34 });
       void BUILDING_TOP;
     }
   }

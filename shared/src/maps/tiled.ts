@@ -46,7 +46,7 @@ export function toTiledJSON(map: AreaMap) {
           height: o.h * TILE,
           rotation: 0,
           visible: true,
-          properties: Object.entries({ objectId: o.id, solid: o.solid, interact: o.interact, target: o.target, style: o.style, doorDx: o.doorDx, text: o.text, verified: o.verified })
+          properties: Object.entries({ objectId: o.id, solid: o.solid, interact: o.interact, target: o.target, style: o.style, doorDx: o.doorDx, doorSide: o.doorSide, text: o.text, verified: o.verified })
             .filter(([, v]) => v !== undefined)
             .map(([name, value]) => ({ name, type: typeof value === 'boolean' ? 'bool' : typeof value === 'number' ? 'int' : 'string', value })),
         })),

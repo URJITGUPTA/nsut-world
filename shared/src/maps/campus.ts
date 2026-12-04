@@ -1,3 +1,4 @@
+import { doorApproach } from '../collision';
 import { TILE } from '../constants';
 import { AreaBuilder, type BuildingSpec } from './builder';
 import { OSM_CAMPUS as O } from './campus.osm.generated';
@@ -187,11 +188,11 @@ const ENTERABLE: InteriorDef[] = [
 
 // Footprints simplified to two rectangular wings on the campus tile grid.
 const BOYS_HOSTELS = [
-  { id: 'ramanujan', name: 'Ramanujan Hostel', main: { x: 33, y: 80, w: 17, h: 7 }, wing: { x: 41, y: 70, w: 9, h: 10 } },
-  { id: 'raman', name: 'Raman Hostel', main: { x: 57, y: 75, w: 18, h: 9 }, wing: { x: 56, y: 67, w: 11, h: 8 } },
+  { id: 'raman', name: 'Raman Hostel', doorSide: 'right', main: { x: 33, y: 80, w: 17, h: 7 }, wing: { x: 41, y: 70, w: 9, h: 10 } },
+  { id: 'ramanujan', name: 'Ramanujan Hostel', doorSide: 'left', main: { x: 57, y: 75, w: 18, h: 9 }, wing: { x: 56, y: 67, w: 11, h: 8 } },
   { id: 'aryabhata', name: 'Aryabhata Hostel', main: { x: 46, y: 101, w: 10, h: 10 }, wing: { x: 39, y: 93, w: 15, h: 8 } },
   { id: 'bhaskara', name: 'Bhaskara Hostel', main: { x: 62, y: 99, w: 8, h: 8 }, wing: { x: 62, y: 90, w: 15, h: 9 } },
-];
+] satisfies { id: string; name: string; main: Rect; wing: Rect; doorSide?: BuildingSpec['doorSide'] }[];
 
 const SERVICE = /Substation|Pump House|PWD|Water Treatment|CCTV/;
 
@@ -369,12 +370,12 @@ function planBuildings() {
   }
 
   // Boys' hostels south of J. C. Bose, aligned to the roads in the reference maps.
-  for (const { id, name, main, wing } of BOYS_HOSTELS) {
+  for (const { id, name, main, wing, doorSide } of BOYS_HOSTELS) {
     const note = 'Position and wing layout based on the supplied campus map references, simplified to tiles.';
     mark(main);
     mark(wing);
-    specs.push({ id, name, ...main, style: 'boyshostel', doorDx: Math.floor(main.w / 2), target: id, layout: 'hostel', source: 'manual', verified: false, note });
-    specs.push({ id: `${id}_wing`, name, ...wing, style: 'boyshostel', label: false, source: 'manual', verified: false, note });
+    specs.push({ id, name, ...main, style: 'boyshostel', doorDx: Math.floor((doorSide ? main.h : main.w) / 2), doorSide, target: id, layout: 'hostel', source: 'manual', verified: false, note });
+    specs.push({ id: `${id}_wing`, name, ...wing, style: 'boyshostel', doorSide, label: false, source: 'manual', verified: false, note });
   }
 
   // 5. Placeholders: academic blocks are not mapped in OSM yet.
@@ -389,7 +390,7 @@ function planBuildings() {
   const blockedBy = new Uint8Array(O.width * O.height);
   for (const s of specs) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) blockedBy[y * O.width + x] = 1;
   for (const s of specs) {
-    if (s.doorDx === undefined) continue;
+    if (s.doorDx === undefined || s.doorSide) continue;
     const below = s.y + s.h;
     const order = Array.from({ length: s.w - 2 }, (_, i) => i + 1).sort((a, b) => Math.abs(a - s.w / 2) - Math.abs(b - s.w / 2));
     const opensOnto = (dx: number, span: number[]) => span.every((k) => !blockedBy[below * O.width + s.x + dx + k]) && tAt(s.x + dx, below) !== T.Wall && tAt(s.x + dx, below) !== T.Water;
@@ -407,7 +408,7 @@ export const LANDMARKS: Record<string, { x: number; y: number }> = {};
 
 const doorOf = (id: string) => {
   const b = BUILDINGS.find((s) => s.id === id);
-  return b && b.doorDx !== undefined ? { x: b.x + b.doorDx, y: b.y + b.h } : null;
+  return b && b.doorDx !== undefined ? doorApproach(b) : null;
 };
 
 function place(b: AreaBuilder) {
@@ -521,9 +522,12 @@ function place(b: AreaBuilder) {
     if (!d) continue;
     LANDMARKS[s.id] = { x: d.x, y: d.y + 1 };
     if (s.layout === 'hostel') {
-      near('notice', d.x - 4, d.y + 1, { name: `${s.name} Notice Board` });
-      near('cyclestand', d.x + 3, d.y + 2);
-      near('cooler', d.x + 3, d.y);
+      // Side-facing entrances open straight onto the road, so retain the
+      // furniture in the south yard beside the building.
+      const yard = s.doorSide ? { x: s.x + Math.floor(s.w / 2), y: s.y + s.h } : d;
+      near('notice', yard.x - 4, yard.y + 1, { name: `${s.name} Notice Board` });
+      near('cyclestand', yard.x + 3, yard.y + 2);
+      near('cooler', yard.x + 3, yard.y);
     }
     if (['apj', 'smartclass', 'fashion', 'tnp', 'library', 'canteen', 'admin', 'acad1', 'acad2', 'design'].includes(s.id)) {
       near('cyclestand', d.x + 3, d.y + 2);
