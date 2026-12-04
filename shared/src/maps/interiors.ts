@@ -12,7 +12,27 @@ interface RoomDef {
   h: number;
   floor: number;
   layout: Layout;
+  entranceX?: number;
 }
+
+const hostelCommon: RoomDef = {
+  w: 22,
+  h: 14,
+  floor: T.FloorWood,
+  layout: (b) => {
+    b.prop('tv', 9, 3, { text: 'India need 12 off the last over... the whole common room is screaming.' });
+    b.prop('rug', 9, 6);
+    b.prop('sofa', 4, 7);
+    b.prop('sofa', 15, 7);
+    b.prop('carrom', 3, 10, { text: 'Carrom: the queen is pocketed. Someone yells "COVER!"' });
+    b.prop('ttable', 15, 10, { text: 'Table tennis: you lose 11–3 to a second-year. Respect.' });
+    b.prop('cooler', 20, 3);
+    b.prop('notice', 2, 3, { name: 'Hostel Notice Board' });
+    b.prop('poster', 13, 3, { name: 'Rules', text: 'In-time 11 PM. No cooking in rooms. Yes, that includes the kettle Maggi.' });
+  },
+};
+
+const MESS_MENU = 'Mon: Rajma · Tue: Kadhi · Wed: Aloo-Gobhi · Thu: Paneer · Fri: Chole · Sat: Khichdi · Sun: Special';
 
 /** Reusable interior layouts. Several buildings can share one layout. */
 const LAYOUTS: Record<string, RoomDef> = {
@@ -57,7 +77,7 @@ const LAYOUTS: Record<string, RoomDef> = {
     layout: (b) => {
       b.prop('counter', 4, 4, { target: 'mess', name: 'Mess Counter' });
       b.prop('counter', 8, 4, { target: 'mess', name: 'Mess Counter' });
-      b.prop('poster', 14, 3, { name: 'Mess Menu', text: 'Mon: Rajma · Tue: Kadhi · Wed: Aloo-Gobhi · Thu: PANEER · Fri: Chole · Sat: Khichdi · Sun: Special' });
+      b.prop('poster', 14, 3, { name: 'Mess Menu', text: MESS_MENU });
       b.prop('cooler', 20, 4);
       for (const y of [7, 10]) for (const x of [3, 7, 11, 15, 19]) b.prop('dtable', x, y);
     },
@@ -122,20 +142,25 @@ const LAYOUTS: Record<string, RoomDef> = {
       b.prop('sofa', 19, 13);
     },
   },
+  guesthouse: hostelCommon,
   hostel: {
-    w: 22,
-    h: 14,
-    floor: T.FloorWood,
-    layout: (b) => {
-      b.prop('tv', 9, 3, { text: 'India need 12 off the last over... the whole common room is screaming.' });
-      b.prop('rug', 9, 6);
-      b.prop('sofa', 4, 7);
-      b.prop('sofa', 15, 7);
-      b.prop('carrom', 3, 10, { text: 'Carrom: the queen is pocketed. Someone yells "COVER!"' });
-      b.prop('ttable', 15, 10, { text: 'Table tennis: you lose 11–3 to a second-year. Respect.' });
-      b.prop('cooler', 20, 3);
-      b.prop('notice', 2, 3, { name: 'Hostel Notice Board' });
-      b.prop('poster', 13, 3, { name: 'Rules', text: 'In-time 11 PM. No cooking in rooms. Yes, that includes the kettle Maggi.' });
+    ...hostelCommon,
+    w: 40,
+    entranceX: 10,
+    layout: (b, w, h) => {
+      hostelCommon.layout(b, w, h);
+      b.fill(T.FloorTile, 22, 3, w - 23, h - 4);
+      // The opening in the partition connects the common room to the dining hall.
+      b.fill(T.WallInt, 21, 3, 1, 5);
+      b.fill(T.FloorTile, 21, 8, 1, 3);
+      b.fill(T.WallInt, 21, 11, 1, 2);
+      b.prop('poster', 25, 3, { name: 'Hostel Mess Menu', text: MESS_MENU });
+      b.prop('counter', 24, 4, { target: 'mess', name: 'Hostel Mess' });
+      b.prop('counter', 29, 4, { target: 'mess', name: 'Hostel Mess' });
+      b.prop('cooler', 37, 4);
+      for (const y of [7, 10]) {
+        for (const x of [25, 30, 35]) b.prop('dtable', x, y, { name: 'Mess table' });
+      }
     },
   },
   auditorium: {
@@ -187,7 +212,7 @@ export function buildInterior(id: string): AreaMap | null {
   const b = new AreaBuilder(id, w, h, def.floor);
   // Walls: three-tile-tall back wall, side walls, front wall.
   b.fill(T.WallInt, 0, 0, w, 3).fill(T.WallInt, 0, 0, 1, h).fill(T.WallInt, w - 1, 0, 1, h).fill(T.WallInt, 0, h - 1, w, 1);
-  const ex = Math.floor(w / 2) - 1;
+  const ex = def.entranceX ?? Math.floor(w / 2) - 1;
   b.fill(T.ExitMat, ex, h - 2, 2, 1);
   b.prop('pot', 1, h - 2);
   def.layout(b, w, h);

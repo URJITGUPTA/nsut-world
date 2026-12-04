@@ -181,7 +181,7 @@ const ENTERABLE: InteriorDef[] = [
   { match: 'Fashion Technology Block', id: 'fashion', layout: 'classroom', style: 'brick', minW: 8, minH: 7 },
   { match: 'Training and Placement Building', id: 'tnp', layout: 'lab', style: 'brick', name: 'Training & Placement', minW: 8, minH: 7 },
   { match: 'Medical Centre', id: 'medical', layout: 'admin', style: 'health', minW: 7, minH: 6 },
-  { match: 'Guest House', id: 'guesthouse', layout: 'hostel', style: 'quarters', minW: 9, minH: 6 },
+  { match: 'Guest House', id: 'guesthouse', layout: 'guesthouse', style: 'quarters', minW: 9, minH: 6 },
   { match: 'J. C. Bose Hostel', id: 'jcbose', layout: 'hostel', style: 'boyshostel', minW: 9, minH: 7 },
   { match: 'Kaveri Hostel', id: 'kaveri', layout: 'hostel', style: 'hostel', minW: 9, minH: 7 },
   { match: 'Alaknanda Hostel', id: 'alaknanda', layout: 'hostel', style: 'hostel', minW: 9, minH: 7 },
@@ -547,7 +547,7 @@ function place(b: AreaBuilder) {
     const d = doorOf(s.id);
     if (!d) continue;
     LANDMARKS[s.id] = { x: d.x, y: d.y + 1 };
-    if (s.layout === 'hostel') {
+    if (s.layout === 'hostel' || s.layout === 'guesthouse') {
       const rear = s.doorSide === 'up' ? BOYS_HOSTELS.find((hostel) => hostel.id === s.id)?.main : undefined;
       const yard = rear ? { x: rear.x + Math.floor(rear.w / 2), y: rear.y + rear.h } : d;
       near('notice', yard.x - 4, yard.y + 1, { name: `${s.name} Notice Board` });

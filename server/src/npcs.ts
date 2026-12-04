@@ -1,5 +1,6 @@
 import {
   DEFAULT_AVATAR,
+  DESIGN,
   LANDMARKS,
   NPC_CHATTER,
   NPC_GREETINGS,
@@ -10,6 +11,7 @@ import {
   TILE,
   findPath,
   getArea,
+  moveBody,
   mulberry32,
   nearestFree,
   randomAvatar,
@@ -23,6 +25,12 @@ import { RateLimiter } from './rate';
 
 const NPC_SPEED = 50; // px/s — a relaxed stroll
 const CAMPUS_NPCS = 22;
+const GOSSIP = [
+  ['Did you hear? The canteen has brownies today.', 'Then why are we walking this slowly?', 'Because you’re still telling us the first half of the story.'],
+  ['Guess who said “five minutes” and hasn’t left the hostel yet.', 'At this point, “five minutes” is a campus time zone.', 'I’m getting chai before we wait any longer.'],
+  ['Someone in the batch group sent the wrong timetable again.', 'That explains why half the class is at APJ.', 'Send the right one before we join them!'],
+];
+
 const SHOP_GREETING_RANGE = 2.75 * TILE;
 const SHOPKEEPERS = [
   {
@@ -73,6 +81,9 @@ export class NpcDirector {
   private campus: AreaMap;
   private seats: { o: MapObject; index: number }[] = [];
   private spots: { x: number; y: number }[] = [];
+  private couple?: { players: [ServerPlayer, ServerPlayer]; x: number; y: number; start: number; kissed: boolean };
+  private footballer?: { player: ServerPlayer; kickAt: number };
+  private gossip?: { players: ServerPlayer[]; route: [number, number][]; progress: number; pauseUntil: number; nextLine: number; line: number; topic: number };
   private shopkeepers: { player: ServerPlayer; welcome: string; reply: string }[] = [];
   private shopVisits = new Map<string, { since: number; greeted: number; lastReply: number }>();
 
@@ -112,6 +123,8 @@ export class NpcDirector {
       });
     }
 
+    this.spawnCampusScenes(rand);
+
     // Seated NPCs inside buildings.
     for (const [area, cfg] of Object.entries(INDOOR)) {
       const map = getArea(area);
@@ -125,6 +138,122 @@ export class NpcDirector {
         this.brains.push({ p, mode: 'sit', path: [], until: Infinity, indoorLines: cfg.lines, nextChat: Date.now() + 30_000 + Math.random() * 60_000, nextLook: 0, greeted: new Map() });
       }
     }
+  }
+
+  private spawnCampusScenes(rand: () => number) {
+    const { hall } = DESIGN;
+    const x = (hall.x + hall.w - 1) * TILE;
+    const y = (hall.y + hall.h + 2) * TILE + 12;
+    const a = this.inst.createNpc('A couple', { ...DEFAULT_AVATAR, shirtColor: 5, backpack: 0 }, 'campus', x - 9, y);
+    const b = this.inst.createNpc('Student', { ...DEFAULT_AVATAR, hair: 4, shirtColor: 9, backpack: 0 }, 'campus', x + 9, y);
+    a.dir = 'right';
+    b.dir = 'left';
+    this.couple = { players: [a, b], x, y, start: 0, kissed: false };
+
+    const ball = this.inst.ball;
+    this.footballer = {
+      player: this.inst.createNpc('Kushagra', { ...DEFAULT_AVATAR, shirt: 1, shirtColor: 6, backpack: 0 }, 'campus', ball.x, ball.y + 3 * TILE),
+      kickAt: 0,
+    };
+
+    const center = LANDMARKS.fountain;
+    const points = [[-5, 3], [4, 3], [4, -3], [-5, -3]].map(([dx, dy]) =>
+      this.freeTileNear(this.campus, Math.round(center.x) + dx, Math.round(center.y) + dy));
+    const route: [number, number][] = [];
+    for (let i = 0; i < points.length; i++) {
+      const from = points[i], to = points[(i + 1) % points.length];
+      if (!from || !to) return;
+      const leg = findPath(this.campus, from.x, from.y, to.x, to.y);
+      if (!leg?.length) return;
+      route.push(...leg);
+    }
+    const players = ['Tejanshi', 'Snigdha', 'Nandini'].map((name, i) =>
+      this.inst.createNpc(name, randomAvatar(rand), 'campus', route[i][0] * TILE + 8, route[i][1] * TILE + 12));
+    this.gossip = { players, route, progress: 2, pauseUntil: 0, nextLine: 0, line: 0, topic: 0 };
+  }
+
+  private tickCouple(now: number) {
+    const couple = this.couple;
+    if (!couple) return;
+    const [a, b] = couple.players;
+    if (!couple.start && this.realPlayersNear('campus', couple.x, couple.y, 9 * TILE).length) {
+      couple.start = now;
+      couple.kissed = false;
+    }
+    if (!couple.start) return;
+    const elapsed = now - couple.start;
+    const amount = Math.max(0, Math.min(1, elapsed / 900, (4000 - elapsed) / 900));
+    a.x = couple.x - (9 - 5 * amount);
+    b.x = couple.x + (9 - 5 * amount);
+    a.moving = b.moving = elapsed < 900 || (elapsed > 3100 && elapsed < 4000);
+    if (elapsed >= 900 && !couple.kissed) {
+      couple.kissed = true;
+      this.inst.emote(a, 'heart');
+      this.inst.emote(b, 'heart');
+      this.inst.action(a, 'share a kiss.');
+    }
+    if (elapsed >= 15_000) couple.start = 0;
+  }
+
+  private tickFootball(dt: number, now: number) {
+    const npc = this.footballer;
+    if (!npc) return;
+    const p = npc.player;
+    const { ball } = this.inst;
+    const field = this.campus.field!;
+    const distance = Math.hypot(ball.x - p.x, ball.y - (p.y - 3));
+    this.face(p, ball.x, ball.y);
+    p.moving = p.running = false;
+    // Give players first chance at the shared ball in a close contest.
+    if (this.realPlayersNear('campus', ball.x, ball.y, 2 * TILE).length) return;
+    if (distance <= 20 && now >= npc.kickAt) {
+      this.inst.kick(p);
+      npc.kickAt = now + 1400;
+      return;
+    }
+    if (distance <= 13) return;
+    const targetX = Math.max(field.x + 8, Math.min(field.x + field.w - 8, ball.x));
+    const targetY = Math.max(field.y + 8, Math.min(field.y + field.h - 8, ball.y + 3));
+    const dx = targetX - p.x, dy = targetY - p.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) return;
+    const step = Math.min(length, 110 * dt / 1000);
+    const moved = moveBody(this.campus, this.inst.vehicles, null, p.dir, p.dir, p.x, p.y, dx * step / length, dy * step / length);
+    p.moving = p.running = moved.x !== p.x || moved.y !== p.y;
+    p.x = moved.x;
+    p.y = moved.y;
+    p.dir = moved.dir;
+  }
+
+  private tickGossip(dt: number, now: number) {
+    const group = this.gossip;
+    if (!group) return;
+    const { players, route } = group;
+    const walking = now >= group.pauseUntil;
+    if (walking) {
+      group.progress += 2.3 * dt / 1000;
+      if (group.progress >= route.length) {
+        group.progress -= route.length;
+        group.pauseUntil = now + 4800;
+      }
+    }
+    for (const [i, p] of players.entries()) {
+      const t = (group.progress - i * 0.95 + route.length) % route.length;
+      const at = Math.floor(t), frac = t - at;
+      const [x, y] = route[at], [nx, ny] = route[(at + 1) % route.length];
+      p.x = (x + (nx - x) * frac) * TILE + 8;
+      p.y = (y + (ny - y) * frac) * TILE + 12;
+      p.moving = walking;
+      if (walking) this.face(p, nx * TILE + 8, ny * TILE + 12);
+      else if (p !== players[group.line]) this.face(p, players[group.line].x, players[group.line].y);
+    }
+    if (now < group.nextLine || !this.realPlayersNear('campus', players[0].x, players[0].y, 8 * TILE).length) return;
+    if (group.line === 0) group.pauseUntil = now + 8500;
+    const speaker = players[group.line];
+    this.inst.chat(speaker, GOSSIP[group.topic][group.line]);
+    group.line = (group.line + 1) % players.length;
+    group.nextLine = now + (group.line === 0 ? 13_000 : 3500);
+    if (group.line === 0) group.topic = (group.topic + 1) % GOSSIP.length;
   }
 
   private freeTileNear(map: AreaMap, cx: number, cy: number) {
@@ -228,6 +357,9 @@ export class NpcDirector {
   /** Advance every NPC; called at the snapshot rate while real players are online. */
   tick(dt: number, now: number) {
     this.greetDairyVisitors(now);
+    this.tickCouple(now);
+    this.tickFootball(dt, now);
+    this.tickGossip(dt, now);
     for (const b of this.brains) {
       const p = b.p;
       // --- social: greet real players who come close
