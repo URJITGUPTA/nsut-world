@@ -17,7 +17,8 @@ export class VoiceClient {
   private muted = new Set<string>();
   private playback = new Map<string, Playback>();
   private disposed = false;
-  private talking = false;
+  private micMuted = false;
+  private transmitting = false;
   private generation = 0;
   private queuedFrames = 0;
 
@@ -58,7 +59,7 @@ export class VoiceClient {
       this.silentOutput.gain.value = 0;
       this.micSource.connect(capture).connect(this.silentOutput).connect(context.destination);
       capture.port.onmessage = ({ data }) => {
-        if (this.talking && data.generation === this.generation) this.sendFrame(data.pcm);
+        if (this.transmitting && data.generation === this.generation) this.sendFrame(data.pcm);
       };
       this.net.socket.emit('voiceEnable', true, 'base64');
     } catch (error) {
@@ -99,25 +100,26 @@ export class VoiceClient {
     tone.stop(start + 0.25);
   }
 
-  setTalking(value: boolean) {
-    const talking = value && !this.disposed && !!this.capture && this.peers.size > 0;
-    if (talking === this.talking) return;
-    this.talking = talking;
-    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = talking;
-    this.capture?.port.postMessage(talking ? ++this.generation : 0);
-    if (talking) void this.context?.resume().catch(() => this.setTalking(false));
+  setMicMuted(muted: boolean) {
+    this.micMuted = muted;
+    this.syncMicrophone();
+  }
+
+  private syncMicrophone() {
+    const transmitting = !this.micMuted && !this.disposed && !!this.capture && this.peers.size > 0;
+    if (transmitting === this.transmitting) return;
+    this.transmitting = transmitting;
+    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = transmitting;
+    this.capture?.port.postMessage(transmitting ? ++this.generation : 0);
+    if (transmitting) void this.context?.resume().catch(() => {});
   }
 
   private receivePeers = (peers: VoicePeer[]) => {
     this.peers = new Set(peers.map((peer) => peer.id));
-    this.clearOutOfRange();
+    for (const id of this.playback.keys()) if (!this.peers.has(id)) this.stopPlayback(id);
+    this.syncMicrophone();
     this.onPeers(peers);
   };
-
-  private clearOutOfRange() {
-    for (const id of this.playback.keys()) if (!this.peers.has(id)) this.stopPlayback(id);
-    if (!this.peers.size) this.setTalking(false);
-  }
 
   setMuted(id: string, mute: boolean) {
     if (mute) {
@@ -187,7 +189,7 @@ export class VoiceClient {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.setTalking(false);
+    this.syncMicrophone();
     for (const id of this.playback.keys()) this.stopPlayback(id);
     this.stream?.getTracks().forEach((track) => track.stop());
     this.micSource?.disconnect();

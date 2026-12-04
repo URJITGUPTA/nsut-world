@@ -2,39 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import type { VoicePeer } from '@nsut/shared';
 import type { NetClient } from '../net/NetClient';
 import { VoiceClient } from '../net/VoiceClient';
-import { useStore } from '../state/store';
 
 export function VoiceControls({ net }: { net: NetClient }) {
-  const area = useStore((s) => s.area);
   const voice = useRef<VoiceClient | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [talking, setTalking] = useState(false);
+  const [micMuted, setMicMuted] = useState(false);
   const [peers, setPeers] = useState<VoicePeer[]>([]);
   const [muteListOpen, setMuteListOpen] = useState(false);
   const [muted, setMuted] = useState(new Set<string>());
   const [error, setError] = useState('');
 
-  function release() {
-    voice.current?.setTalking(false);
-    setTalking(false);
-  }
-
-  useEffect(() => {
-    const onVisibility = () => { if (document.hidden) release(); };
-    window.addEventListener('blur', release);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('blur', release);
-      document.removeEventListener('visibilitychange', onVisibility);
-      voice.current?.dispose();
-      voice.current = null;
-    };
+  useEffect(() => () => {
+    voice.current?.dispose();
+    voice.current = null;
   }, []);
-
-  useEffect(() => {
-    release();
-  }, [area]);
 
   async function toggle() {
     setError('');
@@ -42,16 +24,13 @@ export function VoiceControls({ net }: { net: NetClient }) {
       voice.current.dispose();
       voice.current = null;
       setEnabled(false);
-      setTalking(false);
+      setMicMuted(false);
       setPeers([]);
       setMuted(new Set());
       setMuteListOpen(false);
       return;
     }
-    const connection = new VoiceClient(net, (nearby) => {
-      setPeers(nearby);
-      if (!nearby.length) setTalking(false);
-    });
+    const connection = new VoiceClient(net, setPeers);
     voice.current = connection;
     setStarting(true);
     try {
@@ -66,10 +45,9 @@ export function VoiceControls({ net }: { net: NetClient }) {
     }
   }
 
-  function startTalking() {
-    if (!enabled || !peers.length) return;
-    voice.current?.setTalking(true);
-    setTalking(true);
+  function toggleMic() {
+    voice.current?.setMicMuted(!micMuted);
+    setMicMuted(!micMuted);
   }
 
   function toggleMute(id: string) {
@@ -86,33 +64,9 @@ export function VoiceControls({ net }: { net: NetClient }) {
         <button className="px-btn alt px-2 text-[10px]" disabled={starting} onClick={() => void toggle()}>
           {starting ? 'Requesting mic…' : enabled ? 'Turn voice off' : 'Enable voice'}
         </button>
-        {enabled && peers.length > 0 && (
-          <button
-            className={`px-btn ${talking ? 'gold' : 'alt'} touch-none px-2 text-[10px]`}
-            aria-pressed={talking}
-            onPointerDown={(event) => {
-              if (event.button !== 0) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              startTalking();
-            }}
-            onPointerUp={release}
-            onPointerCancel={release}
-            onLostPointerCapture={release}
-            onBlur={release}
-            onKeyDown={(event) => {
-              if (event.key !== ' ' && event.key !== 'Enter') return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (!event.repeat) startTalking();
-            }}
-            onKeyUp={(event) => {
-              if (event.key !== ' ' && event.key !== 'Enter') return;
-              event.preventDefault();
-              event.stopPropagation();
-              release();
-            }}
-          >
-            {talking ? 'Talking…' : 'Hold to talk'}
+        {enabled && (
+          <button className="px-btn alt px-2 text-[10px]" onClick={toggleMic}>
+            {micMuted ? 'Unmute mic' : 'Mute mic'}
           </button>
         )}
       </div>
@@ -121,7 +75,12 @@ export function VoiceControls({ net }: { net: NetClient }) {
           Test sound
         </button>
       )}
-      {enabled && !peers.length && <p>No voice-enabled players nearby.</p>}
+      {!enabled && !starting && <p>Your mic opens near other players on voice.</p>}
+      {enabled && (
+        <p role="status" className={!micMuted && peers.length ? 'text-green-300' : ''}>
+          {micMuted ? 'Mic muted' : peers.length ? 'Mic live' : 'Mic paused · nobody nearby on voice'}
+        </p>
+      )}
       {enabled && peers.length > 0 && (
         <button className="underline" aria-expanded={muteListOpen} onClick={() => setMuteListOpen(!muteListOpen)}>
           {peers.length} nearby on voice

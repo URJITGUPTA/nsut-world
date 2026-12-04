@@ -468,10 +468,11 @@ function place(b: AreaBuilder) {
   const ash = point('Ashfaq Ullah Khan');
   near('sign', ash.x, ash.y, { name: 'Ashfaq Ullah Khan Memorial', text: 'Memorial plaque for Shaheed Ashfaqulla Khan, freedom fighter. The fitness park here is named after him.' });
   const dairy = point('Mother Dairy');
-  const dairyProp = near('tapri', dairy.x - 1, dairy.y, { name: 'Mother Dairy', target: 'dairy' });
+  const dairyProp = near('dairy', dairy.x - 1, dairy.y, { target: 'dairy' });
   if (dairyProp) LANDMARKS.dairy = { x: dairyProp.x + 1, y: dairyProp.y + 3 };
   const safal = point('Safal');
-  near('tapri', safal.x - 1, safal.y, { name: 'Safal', target: 'safal' });
+  // The two map points coincide. Leave room for both shopfronts and the counter approach.
+  near('safal', dairyProp ? dairyProp.x - 4 : safal.x - 1, dairyProp?.y ?? safal.y, { target: 'safal' });
   const physio = point('Physiotherapy Centre');
   near('sign', physio.x, physio.y, { name: 'Physiotherapy Centre', text: 'NSUT Physiotherapy Centre.' });
 

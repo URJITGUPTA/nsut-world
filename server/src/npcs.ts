@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AVATAR,
   LANDMARKS,
   NPC_CHATTER,
   NPC_GREETINGS,
@@ -10,6 +11,7 @@ import {
   findPath,
   getArea,
   mulberry32,
+  nearestFree,
   randomAvatar,
   vehicleBox,
   type AreaMap,
@@ -21,6 +23,21 @@ import { RateLimiter } from './rate';
 
 const NPC_SPEED = 50; // px/s — a relaxed stroll
 const CAMPUS_NPCS = 22;
+const SHOP_GREETING_RANGE = 2.75 * TILE;
+const SHOPKEEPERS = [
+  {
+    name: 'Amul wale Bhaiya',
+    avatar: { ...DEFAULT_AVATAR, hair: 7, shirt: 3, shirtColor: 1, pants: 1, backpack: 0 },
+    welcome: 'Arre, aao beta! Thandi lassi piyoge?',
+    reply: 'Haan ji, bolo! Lassi, chaach, ya ice cream?',
+  },
+  {
+    name: 'Amul wali didi',
+    avatar: { ...DEFAULT_AVATAR, hair: 4, shirt: 2, shirtColor: 9, pants: 1, backpack: 0 },
+    welcome: 'Namaste beta! Kaisi chal rahi hai classes?',
+    reply: 'Bilkul beta. Take your time, I’m right here if you need anything.',
+  },
+];
 /** Seated NPCs inside buildings: area id → how many. */
 const INDOOR: Record<string, { count: number; lines: string }> = {
   library: { count: 3, lines: 'library' },
@@ -56,6 +73,8 @@ export class NpcDirector {
   private campus: AreaMap;
   private seats: { o: MapObject; index: number }[] = [];
   private spots: { x: number; y: number }[] = [];
+  private shopkeepers: { player: ServerPlayer; welcome: string; reply: string }[] = [];
+  private shopVisits = new Map<string, { since: number; greeted: number; lastReply: number }>();
 
   constructor(private inst: Instance) {
     this.campus = getArea('campus')!;
@@ -81,6 +100,16 @@ export class NpcDirector {
       if (!start) continue;
       const p = make('campus', start.x * TILE + 8, start.y * TILE + 12);
       this.brains.push({ p, mode: 'idle', path: [], until: Date.now() + Math.random() * 4000, nextChat: Date.now() + 20_000 + Math.random() * 60_000, nextLook: 0, greeted: new Map() });
+    }
+
+    const dairy = this.campus.objects.find((o) => o.target === 'dairy');
+    if (dairy) {
+      this.shopkeepers = SHOPKEEPERS.map((keeper, i) => {
+        const x = (dairy.x + 0.5 + i * (dairy.w - 1)) * TILE;
+        const y = (dairy.y + dairy.h + i) * TILE + 11;
+        const spot = nearestFree(this.campus, x, y);
+        return { player: this.inst.createNpc(keeper.name, keeper.avatar, 'campus', spot.x, spot.y), welcome: keeper.welcome, reply: keeper.reply };
+      });
     }
 
     // Seated NPCs inside buildings.
@@ -168,8 +197,37 @@ export class NpcDirector {
     p.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
   }
 
+  private nearbyShopkeeper(p: ServerPlayer) {
+    return this.shopkeepers
+      .filter(({ player }) => player.area === p.area)
+      .map((keeper) => ({ ...keeper, distance: Math.hypot(keeper.player.x - p.x, keeper.player.y - p.y) }))
+      .filter(({ distance }) => distance <= SHOP_GREETING_RANGE)
+      .sort((a, b) => a.distance - b.distance)[0];
+  }
+
+  private greetDairyVisitors(now: number) {
+    if (!this.shopkeepers.length) return;
+    for (const id of this.shopVisits.keys()) {
+      const p = this.inst.players.get(id);
+      if (!p?.socketId || !this.shopkeepers.some(({ player }) =>
+        player.area === p.area && Math.hypot(player.x - p.x, player.y - p.y) <= SHOP_GREETING_RANGE + TILE
+      )) this.shopVisits.delete(id);
+    }
+    for (const p of this.inst.players.values()) {
+      if (!p.socketId || !this.nearbyShopkeeper(p)) continue;
+      const visit = this.shopVisits.get(p.id) ?? { since: now, greeted: 0, lastReply: 0 };
+      this.shopVisits.set(p.id, visit);
+      const keeper = this.shopkeepers[visit.greeted];
+      if (!keeper || now < visit.since + visit.greeted * 6200) continue;
+      this.inst.emote(keeper.player, 'wave');
+      this.inst.chat(keeper.player, keeper.welcome, p);
+      visit.greeted++;
+    }
+  }
+
   /** Advance every NPC; called at the snapshot rate while real players are online. */
   tick(dt: number, now: number) {
+    this.greetDairyVisitors(now);
     for (const b of this.brains) {
       const p = b.p;
       // --- social: greet real players who come close
@@ -252,6 +310,16 @@ export class NpcDirector {
     const greet = /\b(hi+|hello|hey+|namaste|yo|sup|hola)\b/i.test(text);
     const question = text.trim().endsWith('?');
     if (!greet && !question) return;
+    const keeper = this.nearbyShopkeeper(from);
+    const visit = this.shopVisits.get(from.id);
+    if (keeper && visit) {
+      const now = Date.now();
+      if (now - visit.lastReply >= 2800) {
+        visit.lastReply = now;
+        this.inst.chat(keeper.player, keeper.reply, from);
+      }
+      return;
+    }
     let best: Brain | null = null;
     let bestD = (greet ? 7 : 4) * TILE;
     for (const b of this.brains) {

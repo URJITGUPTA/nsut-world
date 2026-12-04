@@ -266,6 +266,66 @@ const ART: Record<string, () => PropArt> = {
       rect(g, 0, 21, 60, 3, '#68727d');
       rect(g, 3, 24, 54, 2, '#f4f1e8');
     }, { light: { x: 29, y: 51, r: 44 } }),
+  dairy: () =>
+    make('dairy', 54, 50, (g) => {
+      rect(g, 4, 5, 46, 43, '#e7ded1');
+      rect(g, 2, 3, 50, 17, '#224b88');
+      rect(g, 2, 19, 50, 3, '#e8eef5');
+      rect(g, 2, 22, 50, 2, '#53667f');
+      rect(g, 5, 6, 22, 11, '#3287bf');
+      g.fillStyle = '#fff9eb';
+      g.font = 'bold 5px monospace';
+      g.textAlign = 'center';
+      g.fillText('MOTHER', 16, 11);
+      g.fillText('DAIRY', 16, 16);
+      const cartons = ['#f0d175', '#b7c879', '#f4c1cc', '#d8edfa', '#eca571'];
+      cartons.forEach((color, i) => {
+        const x = 30 + i * 4;
+        rect(g, x, 8 + i % 2, 3, 8, color);
+        rect(g, x, 10 + i % 2, 3, 1, '#f5eefa');
+      });
+      rect(g, 17, 25, 32, 16, '#293142');
+      rect(g, 20, 28, 10, 12, '#3896bf');
+      for (const x of [21, 26]) rect(g, x, 32, 3, 7, '#235b83');
+      rect(g, 32, 35, 16, 11, '#317caf');
+      rect(g, 31, 34, 18, 3, '#b8dae5');
+      for (const [x, y] of [[4, 28], [4, 33], [4, 38], [4, 43], [12, 38], [12, 43], [45, 40], [45, 45]]) {
+        rect(g, x, y, 8, 5, '#275498');
+        rect(g, x, y, 8, 1, '#507dc2');
+        rect(g, x + 2, y + 2, 4, 1, '#345f9e');
+      }
+      rect(g, 16, 46, 28, 3, '#aaa69c');
+    }, { light: { x: 28, y: 17, r: 40 } }),
+  safal: () =>
+    make('safal', 54, 50, (g) => {
+      rect(g, 4, 4, 46, 43, '#d9d7c7');
+      rect(g, 3, 5, 48, 16, '#347d57');
+      rect(g, 12, 6, 27, 12, '#f4f0dd');
+      g.fillStyle = '#ab3e42';
+      g.font = 'bold 8px monospace';
+      g.textAlign = 'center';
+      g.fillText('Safal', 26, 15);
+      rect(g, 4, 19, 46, 2, '#eae9d5');
+      rect(g, 8, 28, 37, 18, '#36352c');
+      for (let x = 2; x < 52; x += 5) {
+        const green = x % 2 === 0;
+        rect(g, x, 22, 5, 10, green ? '#3b8d69' : '#efeada');
+        rect(g, x, 29, 5, 3, green ? '#296849' : '#d1cab8');
+      }
+      const produce = [['#ce5448', '#df7249'], ['#72a94f', '#a0b367'], ['#edb05a', '#d89146'], ['#79505a', '#9e6a70']];
+      produce.forEach(([base, light], i) => {
+        const x = 4 + 12 * i;
+        rect(g, x, 37, 11, 8, '#536948');
+        rect(g, x + 1, 38, 9, 3, '#354b38');
+        for (const dx of [2, 5, 8]) {
+          rect(g, x + dx, 36 + dx % 2, 3, 3, base);
+          rect(g, x + dx, 36 + dx % 2, 1, 1, light);
+        }
+        rect(g, x + 1, 44, 9, 1, '#829070');
+        rect(g, x + 2, 45, 1, 4, '#45503b');
+        rect(g, x + 8, 45, 1, 4, '#45503b');
+      });
+    }, { light: { x: 24, y: 19, r: 32 } }),
   tapri: () =>
     make(
       'tapri',

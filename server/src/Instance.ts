@@ -576,7 +576,7 @@ export class Instance {
 
   // ---------------------------------------------------------------- social
 
-  chat(p: ServerPlayer, raw: string) {
+  chat(p: ServerPlayer, raw: string, recipient?: ServerPlayer) {
     const text = sanitizeText(raw, CHAT_MAX_LEN);
     if (!text) return;
     const msg: ChatMsg = { id: p.id, name: p.name, text, t: Date.now(), kind: 'chat' };
@@ -584,7 +584,7 @@ export class Instance {
     const map = getArea(p.area)!;
     const radius = map.indoor ? Infinity : CHAT_RADIUS;
     for (const q of this.players.values()) {
-      if (!q.socketId || q.area !== p.area) continue;
+      if (!q.socketId || q.area !== p.area || (recipient && q !== recipient)) continue;
       if (Math.hypot(q.x - p.x, q.y - p.y) <= radius) this.io.to(q.socketId).emit('chat', msg);
     }
     if (!p.npc) {
