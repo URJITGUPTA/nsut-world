@@ -139,7 +139,7 @@ export interface CampusEventDef {
 export const CAMPUS_EVENTS = [
   { id: 'openmic', title: 'Open mic night', where: 'Mini Auditorium', anchor: 'miniaud' },
   { id: 'football', title: 'Friendly football match', where: 'Football ground, Sports Complex', anchor: 'field' },
-  { id: 'hackathon', title: 'Mini hackathon', where: 'APJ Abdul Kalam LT Complex', anchor: 'apj' },
+  { id: 'hackathon', title: 'Mini hackathon', where: 'APJ-1, APJ Abdul Kalam LT Complex', anchor: 'apj' },
   { id: 'chai', title: 'Chai pe charcha', where: "Students' Centre", anchor: 'canteen' },
   { id: 'rehearsal', title: 'Moksha dance rehearsal', where: 'Moksha Ground', anchor: 'moksha' },
   { id: 'study', title: 'Silent study hour', where: 'Central Library', anchor: 'library' },

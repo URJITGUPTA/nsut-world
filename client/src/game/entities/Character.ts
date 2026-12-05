@@ -106,6 +106,24 @@ export class Character {
     this.label.setVisible(v && !this.species);
   }
 
+  get speakingNow() {
+    return this.bubble !== null;
+  }
+
+  labelBounds() {
+    return new Phaser.Geom.Rectangle(this.x - this.label.width / 2, this.y + this.labelY - this.label.height, this.label.width + 2, this.label.height + 2);
+  }
+
+  speechBounds() {
+    return this.bubble?.getBounds();
+  }
+
+  clearSpeech() {
+    this.bubbleTimer?.remove();
+    this.bubble?.destroy();
+    this.bubble = null;
+  }
+
   setState(dir: Dir, moving: boolean, sitting: boolean, vehicle: { kind: VehicleKind; style: string } | null, passenger?: { kind: VehicleKind; seat: number }) {
     const vChanged = vehicle?.kind !== this.vehicle?.kind || vehicle?.style !== this.vehicle?.style;
     const changed = dir !== this.dir || moving !== this.moving || sitting !== this.sitting || passenger?.kind !== this.passenger?.kind || passenger?.seat !== this.passenger?.seat || vChanged;
@@ -177,8 +195,11 @@ export class Character {
   }
 
   say(text: string) {
-    this.bubble?.destroy();
-    this.bubbleTimer?.remove();
+    if (this.npc) {
+      this.emoteImg?.destroy();
+      this.emoteImg = null;
+    }
+    this.clearSpeech();
     const t = this.scene.add.text(0, 0, text, BUBBLE_STYLE).setOrigin(0.5, 1);
     const w = Math.ceil(t.width) + 8,
       h = Math.ceil(t.height) + 4;

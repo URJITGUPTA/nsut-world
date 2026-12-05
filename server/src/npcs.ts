@@ -34,13 +34,13 @@ const GOSSIP = [
 const SHOP_GREETING_RANGE = 2.75 * TILE;
 const SHOPKEEPERS = [
   {
-    name: 'Amul wale Bhaiya',
+    name: 'Mohan',
     avatar: { ...DEFAULT_AVATAR, hair: 7, shirt: 3, shirtColor: 1, pants: 1, backpack: 0 },
     welcome: 'Arre, aao beta! Thandi lassi piyoge?',
     reply: 'Haan ji, bolo! Lassi, chaach, ya ice cream?',
   },
   {
-    name: 'Amul wali didi',
+    name: 'Sunita',
     avatar: { ...DEFAULT_AVATAR, hair: 4, shirt: 2, shirtColor: 9, pants: 1, backpack: 0 },
     welcome: 'Namaste beta! Kaisi chal rahi hai classes?',
     reply: 'Bilkul beta. Take your time, I’m right here if you need anything.',
@@ -50,8 +50,8 @@ const SHOPKEEPERS = [
 const INDOOR: Record<string, { count: number; lines: string }> = {
   library: { count: 3, lines: 'library' },
   canteen: { count: 4, lines: 'canteen' },
-  apj: { count: 3, lines: 'lab' },
   smartclass: { count: 3, lines: 'classroom' },
+  'apj-1': { count: 3, lines: 'lab' },
   jcbose: { count: 2, lines: 'hostel' },
   sac: { count: 2, lines: 'sports' },
   design: { count: 3, lines: 'design' },
@@ -152,8 +152,8 @@ export class NpcDirector {
     const { hall } = DESIGN;
     const x = (hall.x + hall.w - 1) * TILE;
     const y = (hall.y + hall.h + 2) * TILE + 12;
-    const a = this.inst.createNpc('A couple', { ...DEFAULT_AVATAR, shirtColor: 5, backpack: 0 }, 'campus', x - 9, y);
-    const b = this.inst.createNpc('Student', { ...DEFAULT_AVATAR, hair: 4, shirtColor: 9, backpack: 0 }, 'campus', x + 9, y);
+    const a = this.inst.createNpc('Raghav', { ...DEFAULT_AVATAR, shirtColor: 5, backpack: 0 }, 'campus', x - 9, y);
+    const b = this.inst.createNpc('Aditi', { ...DEFAULT_AVATAR, hair: 4, shirtColor: 9, backpack: 0 }, 'campus', x + 9, y);
     a.dir = 'right';
     b.dir = 'left';
     this.couple = { players: [a, b], x, y, start: 0, kissed: false };
@@ -215,7 +215,7 @@ export class NpcDirector {
       couple.kissed = true;
       this.inst.emote(a, 'heart');
       this.inst.emote(b, 'heart');
-      this.inst.action(a, 'share a kiss.');
+      this.inst.action(a, 'shares a kiss with Aditi.');
     }
     if (elapsed >= 15_000) couple.start = 0;
   }

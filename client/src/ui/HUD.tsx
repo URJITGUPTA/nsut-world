@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, TILE, TEMPLE_DONATION_AMOUNTS, buildCampus, formatHour, hourAt, periodOf, type Emote, type TempleDonation } from '@nsut/shared';
+import { EMOTES, MENUS, TILE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, formatHour, hourAt, periodOf, type Emote, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -223,10 +223,10 @@ function ChatBox({ mobile = false }: { mobile?: boolean }) {
     <div className={mobile ? 'mobile-chat' : 'pointer-events-auto absolute bottom-3 left-3 z-20 w-[min(360px,calc(100vw-24px))]'}>
       {!collapsed && (
         <div ref={log} className={`scroll-thin mb-2 max-h-40 overflow-y-auto px-2 py-1 text-[14px] leading-snug ${focused ? 'px-panel-dark' : 'bg-ink-900/45'}`}>
-          {chat.slice(-40).map((m, i) => (
-            <div key={i} className={m.kind === 'system' ? 'text-mustard-400' : m.kind === 'action' ? 'italic text-cream-200/80' : ''}>
-              {m.kind === 'chat' && <span className="font-display text-[10px] text-[#9fd0e8]">{m.name}: </span>}
-              {m.kind === 'action' ? `${m.name} ${m.text}` : m.text}
+          {chat.filter((m) => m.kind === 'chat').slice(-40).map((m, i) => (
+            <div key={i}>
+              <span className="font-display text-[10px] text-[#9fd0e8]">{m.name}: </span>
+              {m.text}
             </div>
           ))}
         </div>
@@ -507,12 +507,14 @@ function FlagGuide() {
   if (!player?.flag || !self || covered) return null;
   const flag = player.flag;
   const sameArea = area === flag.area;
-  const dx = (sameArea ? flag.localX : flag.x) - self.x;
-  const dy = (sameArea ? flag.localY : flag.y) - self.y;
+  const exit = getArea(flag.area)?.exit;
+  const directlyInside = exit?.area === area;
+  const dx = (sameArea ? flag.localX : directlyInside ? exit.x : flag.x) - self.x;
+  const dy = (sameArea ? flag.localY : directlyInside ? exit.y : flag.y) - self.y;
   const distance = Math.hypot(dx, dy) / TILE;
   const direction = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
-  const heading = !sameArea && area !== 'campus' ? `Exit ${areaName} first`
-    : distance <= 2 ? (sameArea ? 'You reached the flag' : `Enter ${flag.areaName}`)
+  const heading = !sameArea && !directlyInside && area !== 'campus' ? `Exit ${areaName} first`
+    : distance <= 2 ? (sameArea ? 'You reached the flag' : `Enter ${area === 'campus' && exit && exit.area !== 'campus' ? getArea(exit.area)?.name ?? flag.areaName : flag.areaName}`)
     : `${flagArrows[direction]} ${flagDirections[direction]} · ${Math.round(distance)} tiles`;
 
   return (

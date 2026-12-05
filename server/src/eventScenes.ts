@@ -16,35 +16,35 @@ interface Scene {
 
 const SCENES: Record<Exclude<CampusEvent['id'], 'football'>, Scene> = {
   openmic: {
-    room: 'miniaud', names: ['Mic host', 'Guitarist', 'Poet', 'Audience member', 'Audience member'],
+    room: 'miniaud', names: ['Aarohi', 'Rishi', 'Ira', 'Tanya', 'Madhav'],
     positions: [[10, 5], [13, 5], [16, 5]], seats: true,
     cues: [[0, 'Welcome to open mic night!', 'wave'], [1, 'This one is for everyone who missed the last metro.', 'music'], [2, 'A little poem about rain on the campus roads.', 'music'], [3, 'Encore!', 'thumbs']],
   },
   hackathon: {
-    room: 'apj', names: ['Hackathon mentor', 'Hacker A', 'Hacker B', 'Hacker C'], seats: true,
+    room: 'apj-1', names: ['Saurabh', 'Naman', 'Kriti', 'Aniket'], seats: true,
     cues: [[0, 'Ten minutes till demos. Save your work!', 'wave'], [1, 'The build finally passed.', 'thumbs'], [2, 'Who has the HDMI adapter?', 'question']],
   },
   chai: {
-    room: 'canteen', names: ['Chai regular', 'Chai regular', 'Chai regular'], seats: true, item: 'chai',
+    room: 'canteen', names: ['Lakshya', 'Ishani', 'Tushar'], seats: true, item: 'chai',
     cues: [[0, 'Anyone up for another cutting chai?'], [1, 'Only if we split a samosa too.', 'laugh'], [2, 'I’ll get the next round.', 'thumbs']],
   },
   rehearsal: {
-    names: ['Dance lead', 'Dancer', 'Dancer', 'Dancer'], positions: [[-2, 1], [0, 1], [2, 1], [4, 1]], dance: true,
+    names: ['Siya', 'Navya', 'Atharv', 'Kashvi'], positions: [[-2, 1], [0, 1], [2, 1], [4, 1]], dance: true,
     cues: [[0, 'Five, six, seven, eight!', 'music'], [1, 'From the chorus again!', 'music'], [2, 'Keep the line together.', 'thumbs']],
   },
   study: {
-    room: 'library', names: ['Studying student', 'Studying student', 'Studying student', 'Studying student'], seats: true, item: 'book',
+    room: 'library', names: ['Anika', 'Ayaan', 'Ritika', 'Dhruv'], seats: true, item: 'book',
   },
   lassi: {
-    names: ['Dairy regular', 'Dairy regular', 'Dairy regular'], positions: [[-2, 2], [0, 3], [2, 2]], item: 'glass',
+    names: ['Sahil', 'Pallavi', 'Amit'], positions: [[-2, 2], [0, 3], [2, 2]], item: 'glass',
     cues: [[0, 'Sweet lassi for me, please.'], [1, 'Good call in this heat.', 'thumbs'], [2, 'Take the shady spot over there.']],
   },
   quiz: {
-    names: ['Quiz host', 'Contestant', 'Contestant'], positions: [[0, 3], [-2, 4], [2, 4]],
+    names: ['Shreya', 'Ishaan', 'Rhea'], positions: [[0, 3], [-2, 4], [2, 4]],
     cues: [[0, 'Which planet has the shortest day?', 'question'], [1, 'Jupiter?', 'question'], [0, 'Correct. One point!', 'thumbs'], [2, 'Okay, my turn.', 'wave']],
   },
   placement: {
-    room: 'tnp', names: ['Placement mentor', 'Interview candidate', 'Interview candidate'], positions: [[14, 5]], seats: true,
+    room: 'tnp', names: ['Prateek', 'Janvi', 'Nakul'], positions: [[14, 5]], seats: true,
     cues: [[0, 'Tell me about a project you’re proud of.', 'question'], [1, 'I made a campus bus tracker.'], [0, 'Good. Now tell me what you’d improve.', 'thumbs']],
   },
 };
@@ -140,11 +140,11 @@ export class CampusEventDirector {
   private startFootball() {
     const field = this.campus.field!;
     for (const side of [1, -1] as const) {
+      const names = side === 1 ? ['Ansh', 'Lakshay', 'Jatin', 'Vihaan', 'Mayank'] : ['Parth', 'Abhay', 'Rudra', 'Sumit', 'Aakash'];
       const slots = [[-0.82, 0], [-0.42, -0.48], [-0.42, 0.48], [0.04, -0.58], [0.04, 0.58]];
       for (const [i, [along, across]] of slots.entries()) {
         const spot = pitchPoint(field, along * side * field.halfLength, across * field.halfWidth);
-        const team = side === 1 ? 'Maroon' : 'Blue';
-        const actor = this.inst.createNpc(`${team} ${i + 1}`, { ...DEFAULT_AVATAR, shirt: 1, shirtColor: side === 1 ? 0 : 1, hair: (i + 1) % 5, backpack: 0 }, 'campus', spot.x, spot.y);
+        const actor = this.inst.createNpc(names[i], { ...DEFAULT_AVATAR, shirt: 1, shirtColor: side === 1 ? 0 : 1, hair: (i + 1) % 5, backpack: 0 }, 'campus', spot.x, spot.y);
         this.cast.push(actor);
         this.formation.push({ player: actor, side, along: along * side, across });
       }

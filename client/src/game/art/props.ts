@@ -97,6 +97,14 @@ function palm() {
 
 // ------------------------------------------------------------------ props
 
+const apjChair = (back: string, seat: string) =>
+  make('chair', 13, 13, (g) => {
+    rect(g, 2, 2, 9, 7, back);
+    rect(g, 3, 7, 7, 5, seat);
+    rect(g, 1, 7, 1, 5, '#bbb0a2');
+    rect(g, 11, 7, 1, 5, '#bbb0a2');
+  });
+
 const ART: Record<string, () => PropArt> = {
   tree_neem: () => tree('tree_neem', P.hedgeLight, '#6fae4f', P.hedge),
   tree_gulmohar: () => tree('tree_gulmohar', '#5a9a3e', '#73b452', '#3f7a35', ['#e8562e', '#f07a3a', '#d8402a']),
@@ -607,6 +615,76 @@ const ART: Record<string, () => PropArt> = {
       rect(g, 4, 22, 88, 2, P.wood);
       rect(g, 14, 22, 3, 1, P.white);
     }),
+  apj_chair_dark: () => apjChair('#393035', '#242631'),
+  apj_chair_blue: () => apjChair('#355074', '#283b5e'),
+  apj_door: () =>
+    make('apj_door', 48, 39, (g) => {
+      rect(g, 0, 0, 48, 39, '#75462f');
+      rect(g, 2, 1, 44, 37, '#bb8757');
+      rect(g, 5, 8, 38, 29, '#624033');
+      for (const x of [7, 25]) {
+        rect(g, x, 10, 16, 26, '#99704f');
+        rect(g, x + 4, 14, 8, 11, '#486574');
+        rect(g, x + 4, 14, 8, 1, '#b0c4cb');
+      }
+      rect(g, 20, 26, 2, 4, '#ead2ab');
+      rect(g, 26, 26, 2, 4, '#ead2ab');
+      rect(g, 2, 36, 44, 2, '#d0b49b');
+    }),
+  apj_seatrow: () =>
+    make('apj_seatrow', 112, 16, (g) => {
+      rect(g, 0, 11, 112, 5, '#5d5656');
+      rect(g, 0, 14, 112, 1, '#b9b0aa');
+      for (let x = 0; x < 112; x += 16) {
+        rect(g, x + 1, 2, 14, 11, '#3e2929');
+        rect(g, x + 3, 3, 10, 8, '#292a33');
+        rect(g, x + 2, 2, 12, 2, '#62504d');
+        rect(g, x + 14, 9, 1, 4, '#aba39c');
+      }
+    }),
+  apj_deskrow: () =>
+    make('apj_deskrow', 112, 17, (g) => {
+      rect(g, 0, 2, 112, 6, '#ecdfb9');
+      rect(g, 0, 8, 112, 7, '#b79a72');
+      rect(g, 0, 8, 112, 1, '#f7edcf');
+      for (let x = 0; x < 112; x += 16) {
+        rect(g, x + 4, 4, 3, 2, '#b29d85');
+        rect(g, x + 8, 10, 2, 2, x % 3 ? '#4b7197' : '#842e36');
+        rect(g, x + 15, 9, 1, 6, '#ac8c65');
+      }
+    }),
+  apj_aisle: () =>
+    make('apj_aisle', 32, 16, (g) => {
+      rect(g, 0, 0, 32, 16, '#777789');
+      rect(g, 0, 10, 32, 6, '#646370');
+      rect(g, 1, 10, 30, 2, '#eeeaff');
+      rect(g, 1, 12, 30, 1, '#b4b6f3');
+    }, { layer: 'ground', noOutline: true }),
+  apj_screen: () =>
+    make('apj_screen', 128, 48, (g) => {
+      rect(g, 0, 0, 128, 48, '#70422d');
+      for (let x = 2; x < 128; x += 5) rect(g, x, 2, 1, 44, '#996242');
+      rect(g, 7, 3, 114, 39, '#352f35');
+      rect(g, 10, 6, 108, 32, '#e9eced');
+      rect(g, 12, 8, 104, 25, '#f9f6e9');
+      rect(g, 11, 38, 106, 2, '#a8aaaf');
+    }),
+  apj_lectern: () =>
+    make('apj_lectern', 32, 33, (g) => {
+      rect(g, 6, 10, 20, 21, '#754837');
+      rect(g, 8, 13, 16, 13, '#9c6a45');
+      rect(g, 2, 8, 28, 5, '#b1865a');
+      rect(g, 20, 3, 1, 7, '#24252b');
+      rect(g, 17, 1, 5, 2, '#303039');
+      rect(g, 11, 16, 10, 5, '#caba9f');
+    }),
+  apj_projector: () =>
+    make('apj_projector', 16, 40, (g) => {
+      rect(g, 7, 1, 2, 6, '#73747f');
+      rect(g, 2, 6, 12, 7, '#363841');
+      rect(g, 5, 7, 6, 4, '#727386');
+      rect(g, 6, 7, 4, 1, '#d3e3f5');
+    }, { layer: 'overhead' }),
   seatrow: () =>
     make('seatrow', 144, 18, (g) => {
       for (let i = 0; i < 9; i++) {

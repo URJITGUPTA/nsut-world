@@ -15,7 +15,7 @@ export interface Target {
 /** Prompt label per interaction kind — the reusable part of each interaction. */
 const LABELS: Record<string, (o: MapObject) => string> = {
   door: (o) => `Enter ${o.name}`,
-  exit: () => 'Exit to campus',
+  exit: (o) => o.name ?? 'Exit to campus',
   sit: (o) => (o.type === 'desk' ? 'Sit at desk' : o.type === 'dtable' || o.type === 'umbrella' ? 'Take a seat' : `Sit on ${o.name?.toLowerCase() ?? 'seat'}`),
   donation: () => 'Make an offering',
   menu: (o) => `Order at ${o.name}`,

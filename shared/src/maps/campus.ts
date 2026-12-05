@@ -174,7 +174,7 @@ interface InteriorDef {
 /** OSM buildings that can be entered, matched by their OSM name. */
 const ENTERABLE: InteriorDef[] = [
   { match: 'Admin Block', id: 'admin', layout: 'admin', style: 'admin', name: 'Administrative Block', minW: 10, minH: 9, doorSide: 'left' },
-  { match: 'Dr AP.J Abdul Kalam Lecture Theatre Complex', id: 'apj', layout: 'lab', style: 'glass', name: 'APJ Abdul Kalam LT Complex', minW: 12, minH: 9 },
+  { match: 'Dr AP.J Abdul Kalam Lecture Theatre Complex', id: 'apj', layout: 'apj_lobby', style: 'glass', name: 'APJ Abdul Kalam LT Complex', minW: 12, minH: 9 },
   { match: 'Smart Class', id: 'smartclass', layout: 'classroom', style: 'brick', minW: 8, minH: 7 },
   { match: "Students' Centre", id: 'canteen', layout: 'canteen', style: 'canteen', minW: 9, minH: 6 },
   { match: 'Shopping Complex', id: 'shops', layout: 'canteen', style: 'canteen', minW: 7, minH: 5 },

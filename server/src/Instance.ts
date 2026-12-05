@@ -115,7 +115,7 @@ export class Instance {
   readonly vehicles: ServerVehicle[] = [];
   ball: BallState;
   score: [number, number] = [0, 0];
-  lastKicker: string | null = null;
+  lastKicker: Pick<ServerPlayer, 'id' | 'name'> | null = null;
   world: WorldState;
   event: CampusEvent | null = null;
   private eventDirector: CampusEventDirector;
@@ -191,7 +191,9 @@ export class Instance {
 
   private campusLocation(p: ServerPlayer): CampusLocation {
     const area = getArea(p.area) ?? this.campus;
-    const position = area.exit?.area === 'campus' ? area.exit : p;
+    let exit = area.exit;
+    while (exit && exit.area !== 'campus') exit = getArea(exit.area)?.exit;
+    const position = exit ?? p;
     return { x: Math.round(position.x), y: Math.round(position.y), area: area.id, areaName: area.name };
   }
 
@@ -577,7 +579,7 @@ export class Instance {
       const push = p.vehicle ? 160 : 90;
       this.ball.vx = (dx / d) * push;
       this.ball.vy = (dy / d) * push;
-      this.lastKicker = p.name;
+      this.lastKicker = { id: p.id, name: p.name };
     }
   }
 
@@ -593,7 +595,7 @@ export class Instance {
       if (!length) return;
       this.ball.vx = ax / length * 300;
       this.ball.vy = ay / length * 300;
-      this.lastKicker = p.name;
+      this.lastKicker = { id: p.id, name: p.name };
       return;
     }
     const dirV = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[p.dir];
@@ -601,7 +603,7 @@ export class Instance {
       ny = d > 0.01 ? dy / d : dirV[1];
     this.ball.vx = (nx * 0.5 + dirV[0] * 0.5) * 300;
     this.ball.vy = (ny * 0.5 + dirV[1] * 0.5) * 300;
-    this.lastKicker = p.name;
+    this.lastKicker = { id: p.id, name: p.name };
   }
 
   stepBall(dt: number) {
@@ -623,9 +625,11 @@ export class Instance {
       const acrossLine = before.across + (next.across - before.across) * t;
       if (Math.abs(acrossLine) <= f.goalHalfWidth - 3) {
         const side = end === 1 ? 1 : 0;
-        this.score[side === 0 ? 1 : 0]++;
-        this.io.to(this.room('campus')).emit('goal', { scorer: this.lastKicker, side, score: this.score });
-        this.systemChat('campus', `GOAL! ${this.lastKicker ?? 'Someone'} scores. ${this.score[0]} – ${this.score[1]}`);
+        if (this.lastKicker && this.lastKicker.id !== this.npcs.footballPlayer?.id) {
+          this.score[side === 0 ? 1 : 0]++;
+          this.io.to(this.room('campus')).emit('goal', { scorer: this.lastKicker.name, side, score: this.score });
+        }
+        this.lastKicker = null;
         Object.assign(b, { x: f.x, y: f.y, vx: 0, vy: 0 });
         return;
       }
@@ -650,6 +654,10 @@ export class Instance {
   chat(p: ServerPlayer, raw: string, recipient?: ServerPlayer) {
     const text = sanitizeText(raw, CHAT_MAX_LEN);
     if (!text) return;
+    if (p.npc) {
+      this.say(p, text, undefined, recipient);
+      return;
+    }
     const msg: ChatMsg = { id: p.id, name: p.name, text, t: Date.now(), kind: 'chat' };
     // Proximity chat: only players in the same area and within range.
     const map = getArea(p.area)!;
@@ -658,16 +666,14 @@ export class Instance {
       if (!q.socketId || q.area !== p.area || (recipient && q !== recipient)) continue;
       if (Math.hypot(q.x - p.x, q.y - p.y) <= radius) this.io.to(q.socketId).emit('chat', msg);
     }
-    if (!p.npc) {
-      this.npcs.onChat(p, text);
-      this.kalki.onChat(p, text);
-    }
+    this.npcs.onChat(p, text);
+    this.kalki.onChat(p, text);
   }
 
-  /** Speech bubble only (no chat log) — used for animal sounds. */
-  say(p: ServerPlayer, text: string, sound?: Species) {
+  /** Local speech bubble for NPCs and animal sounds. */
+  say(p: ServerPlayer, text: string, sound?: Species, recipient?: ServerPlayer) {
     for (const q of this.players.values()) {
-      if (!q.socketId || q.area !== p.area) continue;
+      if (!q.socketId || q.area !== p.area || (recipient && q !== recipient)) continue;
       if (Math.hypot(q.x - p.x, q.y - p.y) <= CHAT_RADIUS) this.io.to(q.socketId).emit('say', { id: p.id, text, sound });
     }
   }

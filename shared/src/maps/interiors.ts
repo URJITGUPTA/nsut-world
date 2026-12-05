@@ -34,8 +34,53 @@ const hostelCommon: RoomDef = {
 
 const MESS_MENU = 'Mon: Rajma · Tue: Kadhi · Wed: Aloo-Gobhi · Thu: Paneer · Fri: Chole · Sat: Khichdi · Sun: Special';
 
+const APJ_ROOMS = [
+  { id: 'apj-1', name: 'APJ-1', doorX: 4, rows: 5, desks: false },
+  { id: 'apj-2', name: 'APJ-2', doorX: 13, rows: 5, desks: true },
+  { id: 'apj-5', name: 'APJ-5', doorX: 22, rows: 4, desks: false },
+];
+
+function apjTheatre(rows: number, desks: boolean): RoomDef {
+  return {
+    w: 30,
+    h: rows * 3 + 9,
+    floor: desks ? T.FloorWood : T.FloorCarpet,
+    layout: (b, w, h) => {
+      b.fill(T.FloorWood, 2, 3, w - 4, 4);
+      b.fill(T.FloorTile, 1, 7, 2, h - 8);
+      b.fill(T.FloorTile, w - 3, 7, 2, h - 8);
+      b.prop('apj_screen', 11, 3);
+      b.prop('apj_lectern', 7, 5, { text: 'A microphone and presentation controls sit on top.' });
+      b.prop('speaker', 3, 4);
+      b.prop('speaker', 26, 4);
+      for (let i = 0; i < rows; i++) {
+        const y = 8 + i * 3;
+        for (const x of [3, 12, 21]) b.prop(desks ? 'apj_deskrow' : 'apj_seatrow', x, y);
+        for (const x of [10, 19]) b.prop('apj_aisle', x, y);
+      }
+      b.prop('apj_projector', 14, Math.floor(h / 2));
+    },
+  };
+}
+
 /** Reusable interior layouts. Several buildings can share one layout. */
 const LAYOUTS: Record<string, RoomDef> = {
+  apj_lobby: {
+    w: 29,
+    h: 13,
+    floor: T.FloorTile,
+    layout: (b) => {
+      b.fill(T.FloorWood, 1, 3, 27, 2);
+      for (const room of APJ_ROOMS) b.prop('apj_door', room.doorX, 3, {
+        id: room.id, name: room.name, target: room.id,
+      });
+      b.prop('poster', 13, 7, { name: 'Lecture Theatre Directory', text: 'APJ-1 on the left, APJ-2 in the centre, APJ-5 on the right. The south doors lead back to campus.' });
+      b.prop('bench', 3, 8);
+      b.prop('bench', 24, 8);
+      b.prop('pot', 1, 4);
+      b.prop('pot', 27, 4);
+    },
+  },
   temple: {
     w: 16,
     h: 13,
@@ -216,7 +261,7 @@ const AREA_LAYOUT: Record<string, string> = Object.fromEntries(
   BUILDINGS.filter((b) => b.target && b.layout && b.doorDx !== undefined).map((b) => [b.target!, b.layout!]),
 );
 
-export const INTERIOR_IDS = Object.keys(AREA_LAYOUT);
+export const INTERIOR_IDS = [...Object.keys(AREA_LAYOUT), ...APJ_ROOMS.map((room) => room.id)];
 
 const cache = new Map<string, AreaMap>();
 
@@ -224,8 +269,9 @@ export function buildInterior(id: string): AreaMap | null {
   if (cache.has(id)) return cache.get(id)!;
   const layoutKey = AREA_LAYOUT[id];
   const building = BUILDINGS.find((b) => b.target === id);
-  if (!layoutKey || !building || building.doorDx === undefined) return null;
-  const def = LAYOUTS[layoutKey];
+  const room = APJ_ROOMS.find((room) => room.id === id);
+  if (!room && (!layoutKey || !building || building.doorDx === undefined)) return null;
+  const def = room ? apjTheatre(room.rows, room.desks) : LAYOUTS[layoutKey];
   const { w, h } = def;
   const b = new AreaBuilder(id, w, h, def.floor);
   // Walls: three-tile-tall back wall, side walls, front wall.
@@ -244,14 +290,14 @@ export function buildInterior(id: string): AreaMap | null {
     h: 1,
     solid: false,
     interact: 'exit',
-    name: 'Exit to campus',
+    name: room ? 'Return to APJ lobby' : 'Exit to campus',
   });
-  const outside = doorApproach(building);
+  const outside = room ? { x: room.doorX + 1, y: 5 } : doorApproach(building!);
   const map = b.finalize({
-    name: building.name,
+    name: room?.name ?? building!.name,
     spawn: { x: (ex + 1) * TILE, y: (h - 3) * TILE + 10 },
     indoor: true,
-    exit: { area: 'campus', x: (outside.x + 0.5) * TILE, y: outside.y * TILE + 12, dir: building.doorSide },
+    exit: { area: room ? 'apj' : 'campus', x: (outside.x + 0.5) * TILE, y: outside.y * TILE + 12, dir: room ? 'down' : building?.doorSide },
   });
   cache.set(id, map);
   return map;

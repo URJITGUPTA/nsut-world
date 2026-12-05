@@ -160,9 +160,16 @@ export class AreaView {
       this.objects.push(t);
     }
 
+    if (o.type === 'apj_door' && o.name) {
+      const label = this.scene.add.text((o.x + o.w / 2) * TILE, y + 3, o.name, {
+        fontFamily: 'Silkscreen, monospace', fontSize: '8px', color: '#fff3d8', backgroundColor: '#733b2f', padding: { x: 3, y: 1 }, resolution: 1,
+      }).setOrigin(0.5, 0).setDepth(depth + 1);
+      this.objects.push(label);
+    }
+
     // Chairs for seats that aren't part of the sprite.
     if (o.seats && o.type !== 'bench' && o.type !== 'sofa') {
-      const chair = ensurePropTexture(this.scene, 'chair');
+      const chair = ensurePropTexture(this.scene, o.type === 'apj_deskrow' ? 'apj_chair_blue' : o.type === 'apj_seatrow' ? 'apj_chair_dark' : 'chair');
       if (chair) {
         for (const s of o.seats) {
           const c = this.scene.add.image(s.x, s.y + 2, chair.key).setOrigin(0.5, 1).setDepth(s.y - 3);

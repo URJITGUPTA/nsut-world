@@ -136,7 +136,7 @@ export class WorldScene extends Phaser.Scene {
     s.on('chat', (m) => this.onChat(m));
     s.on('emote', ({ id, emote }) => {
       const c = id === store.get().selfId ? this.me : this.remotes.get(id)?.char;
-      if (c) {
+      if (c && (!c.npc || !c.speakingNow)) {
         c.emote(emote);
         this.audio.pop();
       }
@@ -158,12 +158,14 @@ export class WorldScene extends Phaser.Scene {
     s.on('say', ({ id, text, sound }) => {
       const c = this.remotes.get(id)?.char;
       if (!c || !this.me) return;
-      c.say(text);
       const d = Math.hypot(c.x - this.me.x, c.y - this.me.y);
+      const someoneIsSpeaking = this.me.speakingNow || [...this.remotes.values()].some(({ char }) => char !== c && char.speakingNow);
+      if (d <= 12 * TILE && !someoneIsSpeaking) c.say(text);
       if (sound) this.audio.animal(sound, Math.max(0, 1 - d / (16 * TILE)));
     });
     s.on('goal', (g) => {
       store.set({ score: g.score });
+      if (g.scorer) toast(`${g.scorer} scored! ${g.score[0]} – ${g.score[1]}`);
       this.audio.cheer();
     });
   }
@@ -201,7 +203,7 @@ export class WorldScene extends Phaser.Scene {
         this.rig.autoZoom(st.zoom);
         if (this.me) this.rig.snap(this.me.x, this.me.y);
         this.me?.showName(st.showNames);
-        for (const r of this.remotes.values()) r.char.showName(st.showNames);
+        for (const r of this.remotes.values()) r.char.showName(st.showNames && !r.char.npc);
         this.audio.setVolume(st.volume);
         this.audio.setAmbience(st.ambience);
       }),
@@ -287,7 +289,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!this.map) return;
     const c = new Character(this, -100, -100, info.avatar, info.name, false, !!info.npc, info.species ?? null, info.variant ?? 0);
-    c.showName(store.get().settings.showNames);
+    c.showName(!info.npc && store.get().settings.showNames);
     c.root.setVisible(false);
     this.remotes.set(info.id, { char: c, buf: [] });
   }
@@ -301,12 +303,14 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onChat(m: ChatMsg) {
+    if (m.kind !== 'chat') return;
     pushChat(m);
-    if (m.kind === 'chat') {
-      const c = m.id === store.get().selfId ? this.me : this.remotes.get(m.id)?.char;
-      c?.say(m.text);
-      if (m.id !== store.get().selfId) this.audio.blip();
+    const c = m.id === store.get().selfId ? this.me : this.remotes.get(m.id)?.char;
+    if (c) {
+      for (const { char } of this.remotes.values()) if (char.npc && char.speakingNow) char.clearSpeech();
+      c.say(m.text);
     }
+    if (m.id !== store.get().selfId) this.audio.blip();
   }
 
   private sendChat(text: string) {
@@ -317,7 +321,7 @@ export class WorldScene extends Phaser.Scene {
       if (cmd === 'time' && arg) bus.emit('setWorld', { hour: Number(arg) });
       else if (cmd === 'weather' && arg) bus.emit('setWorld', { weather: arg });
       else if (cmd === 'emote' && arg && (EMOTES as readonly string[]).includes(arg)) bus.emit('emote', arg as (typeof EMOTES)[number]);
-      else pushChat({ id: 'system', name: 'Help', text: 'Commands: /time <0-23>, /weather sunny|cloudy|rain|storm, /emote <name>. Hold Shift to run.', t: Date.now(), kind: 'system' });
+      else toast('Commands: /time <0-23>, /weather sunny|cloudy|rain|storm, /emote <name>. Hold Shift to run.');
       return;
     }
     this.net.socket.emit('chat', t);
@@ -722,6 +726,24 @@ export class WorldScene extends Phaser.Scene {
 
   private publishUi() {
     if (!this.me || !this.map) return;
+    const showNames = store.get().settings.showNames;
+    const visible = [...this.remotes.values()].map(({ char }) => char).filter((c) => c.root.visible && !c.species);
+    const reserved = [this.me, ...visible.filter((c) => !c.npc)].map((c) => c.labelBounds());
+    for (const c of [this.me, ...visible]) {
+      const bubble = c.speechBounds();
+      if (bubble) reserved.push(bubble);
+    }
+    const npcLabels = visible.filter((c) => c.npc)
+      .map((char) => ({ char, distance: Math.hypot(char.x - this.me!.x, char.y - this.me!.y) }))
+      .sort((a, b) => a.distance - b.distance);
+    let shown = 0;
+    for (const { char, distance } of npcLabels) {
+      const bounds = char.labelBounds();
+      const show = showNames && shown < 4 && distance < 7 * TILE &&
+        !reserved.some((other) => Phaser.Geom.Intersects.RectangleToRectangle(bounds, other));
+      char.showName(show);
+      if (show) { reserved.push(bounds); shown++; }
+    }
     const near: { id: string; name: string; d: number; npc: boolean }[] = [];
     const dots = [];
     for (const [id, r] of this.remotes) {
