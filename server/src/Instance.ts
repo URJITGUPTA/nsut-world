@@ -126,6 +126,7 @@ export class Instance {
   private campus: AreaMap;
   private nextMapUpdate = 0;
   private meetFlags = new Map<string, MeetFlag>();
+  private meetupFollowers = new Map<string, string>();
 
   constructor(
     readonly id: string,
@@ -207,15 +208,46 @@ export class Instance {
     const players: CampusPlayer[] = [];
     for (const p of this.players.values()) {
       if (p.npc || !p.socketId) continue;
-      players.push({ id: p.id, name: p.name, ...this.campusLocation(p), flag: this.meetFlags.get(p.id) ?? null });
+      const hostId = this.meetupFollowers.get(p.id);
+      const destination = hostId && this.players.get(hostId)?.socketId ? this.meetFlags.get(hostId) : undefined;
+      players.push({
+        id: p.id, name: p.name, ...this.campusLocation(p), flag: this.meetFlags.get(p.id) ?? null,
+        followingFlag: destination ? hostId : undefined,
+        atMeetup: destination ? p.area === destination.area && Math.hypot(p.x - destination.localX, p.y - destination.localY) <= 2 * TILE : undefined,
+      });
     }
     this.io.to(this.mapRoom).volatile.emit('campusPlayers', players);
   }
 
   setMeetFlag(p: ServerPlayer, enabled: boolean) {
     if (enabled) this.meetFlags.set(p.id, { ...this.campusLocation(p), localX: p.x, localY: p.y });
-    else this.meetFlags.delete(p.id);
+    else this.clearMeetFlag(p.id);
     this.broadcastMap();
+  }
+
+  private clearMeetFlag(hostId: string) {
+    this.meetFlags.delete(hostId);
+    for (const [follower, host] of this.meetupFollowers) {
+      if (host === hostId) this.meetupFollowers.delete(follower);
+    }
+  }
+
+  followMeetFlag(p: ServerPlayer, hostId: string | null) {
+    if (hostId === null) this.meetupFollowers.delete(p.id);
+    else {
+      if (hostId === p.id || !this.meetFlags.has(hostId) || !this.players.get(hostId)?.socketId) return false;
+      this.meetupFollowers.set(p.id, hostId);
+    }
+    this.broadcastMap();
+    return true;
+  }
+
+  moveNpc(p: ServerPlayer, area: string, x: number, y: number) {
+    const previous = p.area;
+    Object.assign(p, { area, x, y, seat: null, moving: false, running: false });
+    if (area === previous) return;
+    this.io.to(this.room(previous)).emit('roster', { remove: [p.id] });
+    this.io.to(this.room(area)).emit('roster', { add: [this.info(p)] });
   }
 
   attach(p: ServerPlayer, socket: Sock) {
@@ -239,7 +271,8 @@ export class Instance {
   removePlayer(p: ServerPlayer) {
     this.dismount(p);
     this.players.delete(p.id);
-    this.meetFlags.delete(p.id);
+    this.clearMeetFlag(p.id);
+    this.meetupFollowers.delete(p.id);
     this.io.to(this.room(p.area)).emit('roster', { remove: [p.id] });
     this.broadcastOnline();
   }
@@ -455,7 +488,8 @@ export class Instance {
       if (p.vehicle || p.seat || Math.hypot(npc.x - p.x, npc.y - p.y) > INTERACT_RANGE + 9) {
         return { ok: false, error: 'Move closer to talk.' };
       }
-      return { ok: true, dialogue: this.showtime.talk(p, npc, req.action) ?? this.missions.talk(p, npc, req.action) ?? this.npcs.dialogue(npc), showtime: this.showtime.status(p), journal: this.missions.status(p) };
+      return { ok: true, dialogue: this.showtime.talk(p, npc, req.action) ?? this.missions.talk(p, npc, req.action)
+        ?? this.eventDirector.talk(this.event, p, npc, req.action) ?? this.npcs.dialogue(npc), showtime: this.showtime.status(p), journal: this.missions.status(p) };
     }
 
     const obj = findObject(map, req.objectId);
@@ -652,7 +686,7 @@ export class Instance {
       const acrossLine = before.across + (next.across - before.across) * t;
       if (Math.abs(acrossLine) <= f.goalHalfWidth - 3) {
         const side = end === 1 ? 1 : 0;
-        if (this.lastKicker && this.lastKicker.id !== this.npcs.footballPlayer?.id) {
+        if (this.lastKicker && this.players.get(this.lastKicker.id)?.npc === false) {
           this.score[side === 0 ? 1 : 0]++;
           const finisher = this.missions.goal(this.players.get(this.lastKicker.id));
           if (finisher) this.sendMissions(finisher, 'Mission complete: The Last Goal');
@@ -767,8 +801,30 @@ export class Instance {
     this.startEvent(pick(options));
   }
 
+  progressFor(p: ServerPlayer) {
+    return { ...this.missions.snapshot(p), showtime: this.showtime.snapshot(p) };
+  }
+
   sendMissions(p: ServerPlayer, message?: string) {
-    if (p.socketId) this.io.to(p.socketId).emit('missions', this.missions.status(p), message);
+    if (!p.socketId) return;
+    this.io.to(p.socketId).emit('missions', this.missions.status(p), message);
+    if (message) this.io.to(p.socketId).emit('progress', this.progressFor(p));
+  }
+
+  eventActivity(p: ServerPlayer, endsAt: number, action: string | null): InteractResponse {
+    const event = this.event;
+    if (!event || event.endsAt !== endsAt || Date.now() >= event.endsAt) return { ok: false, error: 'This event has ended.' };
+    if (p.area !== (event.area ?? 'campus')) return { ok: false, error: 'Go inside the event venue to join.' };
+    if (p.area === 'campus') {
+      const field = this.campus.field!;
+      const spot = pitchLocal(field, p.x, p.y);
+      const nearby = event.id === 'football'
+        ? Math.abs(spot.along) <= field.halfLength + TILE && Math.abs(spot.across) <= field.halfWidth + TILE
+        : Math.hypot(p.x - event.x * TILE, p.y - event.y * TILE) <= 10 * TILE;
+      if (!nearby) return { ok: false, error: 'Move closer to the event marker.' };
+    }
+    if (p.vehicle) return { ok: false, error: 'Park your vehicle to join.' };
+    return { ok: true, dialogue: this.eventDirector.activity(event, p, action) };
   }
 
   private updateMissionDestinations() {
@@ -780,6 +836,12 @@ export class Instance {
     const at = LANDMARKS[def.anchor];
     this.event = { id: def.id, title: def.title, where: def.where, x: Math.round(at.x), y: Math.round(at.y), endsAt: Date.now() + 3 * 60_000 };
     const cast = this.eventDirector.start(this.event);
+    const host = cast[0];
+    if (host && host.area !== 'campus') {
+      const entrance = this.campusLocation(host);
+      Object.assign(this.event, { area: host.area, x: entrance.x / TILE, y: entrance.y / TILE });
+    }
+    if (host && this.event.id !== 'football') Object.assign(this.event, { localX: host.x, localY: host.y });
     if (cast.length) this.io.to(this.room(cast[0].area)).emit('roster', { add: cast.map((p) => this.info(p)) });
     this.io.to(this.allRooms()).emit('event', this.event);
     this.updateMissionDestinations();

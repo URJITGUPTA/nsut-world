@@ -82,6 +82,8 @@ export interface CampusPlayer extends CampusLocation {
   id: string;
   name: string;
   flag: MeetFlag | null;
+  followingFlag?: string;
+  atMeetup?: boolean;
 }
 
 export interface CampusEvent {
@@ -91,6 +93,19 @@ export interface CampusEvent {
   x: number;
   y: number;
   endsAt: number;
+  area?: string;
+  localX?: number;
+  localY?: number;
+}
+
+export interface SavedProgress {
+  version: 1;
+  stamps: number;
+  goal: boolean;
+  ride: boolean;
+  mess: number;
+  discoveries: string[];
+  showtime?: { stage: Exclude<ShowtimeStatus['stage'], 'available' | 'expired'>; endsAt: number };
 }
 
 export interface Notice {
@@ -109,12 +124,14 @@ export interface JoinRequest {
   accessToken?: string;
   /** Preferred instance (from an invite link), e.g. "campus-1". */
   campus?: string;
+  progress?: SavedProgress;
 }
 
 import type { NpcDialogue, ShowtimeStatus } from './showtime';
 import type { MissionJournal } from './missions';
 
 export interface JoinResponse {
+  progress?: SavedProgress;
   journal?: MissionJournal;
   showtime?: ShowtimeStatus;
   ok: boolean;
@@ -198,6 +215,7 @@ export interface VoicePeer {
 }
 
 export interface ServerToClient {
+  progress: (snapshot: SavedProgress) => void;
   missions: (journal: MissionJournal, message?: string) => void;
   voicePeers: (peers: VoicePeer[]) => void;
   voiceFrame: (sender: string, pcm: ArrayBuffer | string) => void;
@@ -223,6 +241,8 @@ export interface ClientToServer {
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;
   move: (m: MoveMsg) => void;
   meetFlag: (enabled: boolean, ack: (ok: boolean) => void) => void;
+  followMeetFlag: (host: string | null, ack: (ok: boolean) => void) => void;
+  eventActivity: (endsAt: number, action: string | null, ack: (res: InteractResponse) => void) => void;
   door: (doorId: string, ack: (res: DoorResponse) => void) => void;
   interact: (req: InteractRequest, ack: (res: InteractResponse) => void) => void;
   stand: () => void;

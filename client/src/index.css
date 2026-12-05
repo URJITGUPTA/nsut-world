@@ -474,8 +474,8 @@ canvas {
   bottom: 3.7rem;
   left: 50%;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 4px;
   width: max-content;
   max-width: 90%;
   padding: 4px 10px;

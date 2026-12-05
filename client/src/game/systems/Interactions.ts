@@ -47,7 +47,7 @@ export class Interactions {
     this.prompt = scene.add.container(0, 0, [this.bg, key, this.text]).setDepth(DEPTH_OVERHEAD + 6000).setVisible(false);
   }
 
-  find(map: AreaMap, px: number, py: number, opts: { sitting: boolean; riding: string | null; passenger?: boolean; vehicles: VehicleState[]; ball: BallState | null; npcs?: { id: string; name: string; x: number; y: number }[]; animals?: { id: string; x: number; y: number; species: string }[] }): Target | null {
+  find(map: AreaMap, px: number, py: number, opts: { sitting: boolean; riding: string | null; passenger?: boolean; vehicles: VehicleState[]; driverName?: (id: string) => string | undefined; ball: BallState | null; npcs?: { id: string; name: string; x: number; y: number }[]; animals?: { id: string; x: number; y: number; species: string }[] }): Target | null {
     if (opts.sitting) return { kind: 'stand', id: 'stand', label: 'Stand up', x: px, y: py - 30 };
     if (opts.riding) {
       const v = opts.vehicles.find((o) => o.id === opts.riding);
@@ -83,8 +83,9 @@ export class Interactions {
       if (v.rider && (v.moving || !v.passengers?.includes(null))) continue;
       const b = vehicleBox(v.kind, v.dir);
       const d = v.kind === 'car' ? distToObject({ x: (v.x - b.w / 2) / TILE, y: (v.y - b.h) / TILE, w: b.w / TILE, h: b.h / TILE }, px, py) : Math.hypot(v.x - px, v.y - py) - 4;
+      const driver = v.rider ? opts.driverName?.(v.rider) : undefined;
       const label = v.rider
-        ? `Ride Along · ${1 + v.passengers!.filter(Boolean).length}/${1 + v.passengers!.length} seats`
+        ? `${driver ? `Ride with ${driver}` : 'Ride along'}  ·  ${1 + v.passengers!.filter(Boolean).length}/${1 + v.passengers!.length} seats`
         : v.kind === 'car' ? 'Drive car' : `Ride ${VEHICLES[v.kind].name}`;
       consider({ kind: 'vehicle', id: v.id, label, x: v.x, y: v.y - (v.kind === 'car' ? (v.dir === 'up' || v.dir === 'down' ? 50 : 36) : 22) }, d);
     }

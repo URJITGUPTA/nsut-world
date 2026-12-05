@@ -11,6 +11,7 @@ import {
   TILE,
   findPath,
   getArea,
+  hourAt,
   moveBody,
   mulberry32,
   nearestFree,
@@ -30,6 +31,14 @@ const GOSSIP = [
   ['Guess who said “five minutes” and hasn’t left the hostel yet.', 'At this point, “five minutes” is a campus time zone.', 'I’m getting chai before we wait any longer.'],
   ['Someone in the batch group sent the wrong timetable again.', 'That explains why half the class is at APJ.', 'Send the right one before we join them!'],
 ];
+
+const ROUTINE_LINES = {
+  lecture: ['I’m reviewing the slides before the lecture starts.', 'APJ-2 is quiet before class.', 'I saved you a seat near the aisle.'],
+  afterClass: ['That last APJ example finally clicked.', 'I’m comparing notes before the next lecture.', 'We’re meeting up here after class.'],
+  lunch: ['Lunch break at Bose. Grab a tray and sit with us!', 'I’m going back for a little more rajma.', 'We saved room at our table.'],
+  evening: ['We come to Chill Point after classes. Want to hang out?', 'I’m taking a break with a cold Coke.', 'Catch us outside APJ again tomorrow.'],
+  hostel: ['I’m heading back to my room after this.', 'See you at APJ in the morning.', 'It’s quiet in the hostel this late.'],
+};
 
 const SHOP_GREETING_RANGE = 2.75 * TILE;
 const SHOPKEEPERS = [
@@ -86,6 +95,10 @@ export class NpcDirector {
   private gossip?: { players: ServerPlayer[]; route: [number, number][]; progress: number; pauseUntil: number; nextLine: number; line: number; topic: number };
   private chillVisitors?: { smoker: ServerPlayer; drinker: ServerPlayer; nextSmoke: number; nextSip: number; nextLine: number };
   private shopkeepers: { player: ServerPlayer; welcome: string; reply: string }[] = [];
+  private routine: { player: ServerPlayer; route: [number, number][] }[] = [];
+  private routinePhase?: keyof typeof ROUTINE_LINES;
+  private nextRoutineLine = 0;
+  private routineSpeaker = 0;
   private shopVisits = new Map<string, { since: number; greeted: number; lastReply: number }>();
 
   constructor(private inst: Instance) {
@@ -133,6 +146,12 @@ export class NpcDirector {
     drinker.dir = 'left';
     this.chillVisitors = { smoker, drinker, nextSmoke: 0, nextSip: 0, nextLine: 0 };
 
+    this.routine = ['Leena', 'Yuvraj', 'Samaira'].map((name) => {
+      const area = getArea('apj-2')!;
+      return { player: this.inst.createNpc(name, randomAvatar(rand), area.id, area.spawn.x, area.spawn.y), route: [] };
+    });
+    this.tickRoutine(0, Date.now());
+
     // Seated NPCs inside buildings.
     for (const [area, cfg] of Object.entries(INDOOR)) {
       const map = getArea(area);
@@ -178,6 +197,65 @@ export class NpcDirector {
     const players = ['Tejanshi', 'Snigdha', 'Nandini'].map((name, i) =>
       this.inst.createNpc(name, randomAvatar(rand), 'campus', route[i][0] * TILE + 8, route[i][1] * TILE + 12));
     this.gossip = { players, route, progress: 2, pauseUntil: 0, nextLine: 0, line: 0, topic: 0 };
+  }
+
+  private tickRoutine(dt: number, now: number) {
+    const hour = hourAt(this.inst.world, now);
+    const phase = hour < 8 || hour >= 21 ? 'hostel' : hour < 10 ? 'lecture'
+      : hour >= 12 && hour < 14 ? 'lunch' : hour >= 17 ? 'evening' : 'afterClass';
+    if (phase !== this.routinePhase) {
+      this.routinePhase = phase;
+      this.nextRoutineLine = now + 5000;
+      const areaId = phase === 'lecture' ? 'apj-2' : phase === 'lunch' || phase === 'hostel' ? 'jcbose' : 'campus';
+      const map = getArea(areaId)!;
+      const apjExit = getArea('apj')!.exit!;
+      const chill = this.campus.objects.find((obj) => obj.id === 'chillpoint')!;
+      for (const [i, actor] of this.routine.entries()) {
+        const p = actor.player;
+        const origin = phase === 'afterClass' ? apjExit : phase === 'evening'
+          ? { x: (chill.x + 1) * TILE, y: (chill.y + chill.h + 4.5) * TILE } : map.spawn;
+        const seat = phase === 'lunch' || phase === 'lecture' ? map.objects
+          .filter((obj) => phase === 'lecture' || obj.name === 'Mess table')
+          .flatMap((obj) => (obj.seats ?? []).map((spot, index) => ({ spot, key: `${obj.id}#${index}` })))
+          .find(({ key }) => !this.inst.isSeatTaken(key)) : undefined;
+        const start = seat?.spot ?? nearestFree(map, origin.x + (i - 1) * 23, origin.y + 9 * i);
+        this.inst.moveNpc(p, areaId, start.x, start.y);
+        if (seat) {
+          p.seat = seat.key;
+          p.dir = seat.spot.dir;
+        }
+        p.held = null;
+        if (phase === 'lunch') this.inst.hold(p, 'plate', Infinity);
+        if (phase === 'evening') this.inst.hold(p, 'cola', Infinity);
+        const fromX = Math.floor(start.x / TILE), fromY = Math.floor(start.y / TILE);
+        const goal = phase === 'afterClass' ? this.freeTileNear(map, fromX + (i - 1) * 2, fromY + 5 + i) : null;
+        actor.route = goal ? findPath(map, fromX, fromY, goal.x, goal.y) ?? [] : [];
+      }
+    }
+
+    for (const { player, route } of this.routine) {
+      player.moving = false;
+      const waypoint = route[0];
+      if (!waypoint) continue;
+      const x = waypoint[0] * TILE + 8, y = waypoint[1] * TILE + 12;
+      const distance = Math.hypot(x - player.x, y - player.y);
+      if (distance < 3) {
+        route.shift();
+        continue;
+      }
+      this.face(player, x, y);
+      const step = Math.min(distance, NPC_SPEED * dt / 1000) / distance;
+      const moved = moveBody(this.campus, this.inst.vehicles, null, player.dir, player.dir,
+        player.x, player.y, (x - player.x) * step, (y - player.y) * step);
+      player.moving = moved.x !== player.x || moved.y !== player.y;
+      Object.assign(player, moved);
+    }
+    if (now >= this.nextRoutineLine) {
+      const speaker = this.routineSpeaker++ % this.routine.length;
+      const p = this.routine[speaker].player;
+      if (this.realPlayersNear(p.area, p.x, p.y, 5 * TILE).length) this.inst.say(p, ROUTINE_LINES[phase][speaker]);
+      this.nextRoutineLine = now + 14_000;
+    }
   }
 
   private tickChillPoint(now: number) {
@@ -387,6 +465,7 @@ export class NpcDirector {
     this.tickChillPoint(now);
     this.tickFootball(dt, now);
     this.tickGossip(dt, now);
+    this.tickRoutine(dt, now);
     for (const b of this.brains) {
       const p = b.p;
       // --- social: greet real players who come close
@@ -465,6 +544,8 @@ export class NpcDirector {
   }
 
   dialogue(npc: ServerPlayer) {
+    const scheduled = this.routine.findIndex(({ player }) => player === npc);
+    if (scheduled >= 0 && this.routinePhase) return { name: npc.name, text: ROUTINE_LINES[this.routinePhase][scheduled] };
     const keeper = this.shopkeepers.find(({ player }) => player === npc);
     if (keeper) return { name: npc.name, text: keeper.reply };
     if (npc === this.footballer?.player) {

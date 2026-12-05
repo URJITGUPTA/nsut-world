@@ -1,6 +1,6 @@
 import {
   DEFAULT_AVATAR, LANDMARKS, PASSPORT_STOPS, TILE, getArea, nearestFree,
-  type InteractResponse, type MapObject, type MissionJournal, type NpcDialogue, type VehicleState,
+  type InteractResponse, type MapObject, type MissionJournal, type NpcDialogue, type SavedProgress, type VehicleState,
 } from '@nsut/shared';
 import type { Instance, ServerPlayer } from './Instance';
 
@@ -43,6 +43,22 @@ export class CampusMissions {
       this.progress.set(p, state);
     }
     return state;
+  }
+
+  snapshot(p: ServerPlayer): SavedProgress {
+    const { discoveries, ...state } = this.forPlayer(p);
+    return { version: 1, ...state, discoveries: [...discoveries] };
+  }
+
+  restore(p: ServerPlayer, save: SavedProgress) {
+    const bounded = (value: number, max: number) => Number.isInteger(value) ? Math.max(0, Math.min(max, value)) : 0;
+    this.progress.set(p, {
+      stamps: bounded(save.stamps, PASSPORT_STOPS.length),
+      goal: save.goal === true,
+      ride: save.ride === true,
+      mess: bounded(save.mess, 3),
+      discoveries: new Set([...HIDDEN.keys()].filter((id) => Array.isArray(save.discoveries) && save.discoveries.includes(id))),
+    });
   }
 
   status(p: ServerPlayer): MissionJournal {

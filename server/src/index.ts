@@ -122,7 +122,7 @@ io.on('connection', (socket) => {
 
     // Reconnection: resume a ghost session within the grace window.
     const prev = typeof req?.token === 'string' ? byToken.get(req.token) : undefined;
-    if (prev && prev.inst.players.has(prev.player.id)) {
+    if (prev && prev.player.userId === userId && prev.inst.players.has(prev.player.id)) {
       ctx = prev;
       const p = prev.player;
       if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
@@ -165,6 +165,10 @@ io.on('connection', (socket) => {
       };
       ctx = { inst, player };
       byToken.set(token, ctx);
+      if (req?.progress?.version === 1) {
+        inst.missions.restore(player, req.progress);
+        inst.showtime.restore(player, req.progress.showtime);
+      }
       inst.addPlayer(player, socket);
       console.log(`[join] ${player.name} (${player.id}) -> ${inst.id}`);
       inst.systemChat(null, `${player.name} arrived on campus.`);
@@ -186,6 +190,7 @@ io.on('connection', (socket) => {
       event: inst.event,
       showtime: inst.showtime.status(p),
       journal: inst.missions.status(p),
+      progress: inst.progressFor(p),
       online: inst.activeCount,
     });
   });
@@ -214,6 +219,20 @@ io.on('connection', (socket) => {
     ack(true);
   });
 
+  socket.on('followMeetFlag', (host, ack) => {
+    if (typeof ack !== 'function') return;
+    if (!ctx || ctx.player.socketId !== socket.id || (host !== null && typeof host !== 'string') ||
+      !ctx.player.limits.interact.take()) return ack(false);
+    ack(ctx.inst.followMeetFlag(ctx.player, host));
+  });
+
+  socket.on('eventActivity', (endsAt, action, ack) => {
+    if (typeof ack !== 'function') return;
+    if (!ctx || ctx.player.socketId !== socket.id || (action !== null && typeof action !== 'string') ||
+      !ctx.player.limits.interact.take()) return ack({ ok: false, error: 'Try again in a moment.' });
+    ack(ctx.inst.eventActivity(ctx.player, endsAt, action));
+  });
+
   socket.on('move', (m) => {
     if (!ctx || !m || !ctx.player.limits.move.take()) return;
     ctx.inst.handleMove(ctx.player, Number(m.x), Number(m.y), m.dir, !!m.moving, !!m.running);
@@ -234,6 +253,7 @@ io.on('connection', (socket) => {
       notices.add(CORRECTED_MESS_NOTICE, ctx.player.name);
       for (const inst of instances) for (const q of inst.players.values()) if (q.socketId) io.to(q.socketId).emit('notices', notices.all());
     }
+    if (result.ok && (result.journal || result.showtime)) socket.emit('progress', ctx.inst.progressFor(ctx.player));
     ack(result);
   });
 

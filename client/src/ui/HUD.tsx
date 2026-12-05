@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, formatHour, hourAt, periodOf, type CampusMissionId, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
+import { EMOTES, MENUS, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, doorRect, pitchLocal, formatHour, hourAt, periodOf, type CampusMissionId, type DialogueChoice, type MeetFlag, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, toast, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -139,7 +139,7 @@ function Clock({ onClick }: { onClick: () => void }) {
   );
 }
 
-function TopRight() {
+function TopRight({ net }: { net: NetClient | null }) {
   const score = useStore((s) => s.score);
   const area = useStore((s) => s.area);
   const [sky, setSky] = useState(false);
@@ -167,22 +167,47 @@ function TopRight() {
           <WorldControls compact />
         </div>
       )}
-      <EventCard />
+      <EventCard net={net} />
       <MissionButton />
     </div>
   );
 }
 
-function EventCard() {
+function EventCard({ net }: { net: NetClient | null }) {
   const event = useStore((s) => s.event);
+  const tracked = useStore((s) => s.trackedEvent);
+  const area = useStore((s) => s.area);
+  const self = useStore((s) => s.self);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!event) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [event]);
   if (!event) return null;
+  const remaining = Math.max(0, Math.ceil((event.endsAt - now) / 1000));
+  const atVenue = area === (event.area ?? 'campus');
+  const field = event.id === 'football' ? getArea('campus')!.field! : undefined;
+  const pitch = self && field ? pitchLocal(field, self.x, self.y) : undefined;
+  const closeEnough = area !== 'campus' || (field && pitch
+    ? Math.abs(pitch.along) <= field.halfLength + TILE && Math.abs(pitch.across) <= field.halfWidth + TILE
+    : self && Math.hypot(self.x - event.x * TILE, self.y - event.y * TILE) <= 10 * TILE);
   return (
     <div className="px-panel-dark max-w-[240px] p-2">
       <div className="flex items-center gap-1 font-display text-[9px] uppercase tracking-widest text-mustard-400">
         <PixelIcon name="pin" size={12} /> Campus event
       </div>
       <div className="text-[15px] leading-tight">{event.title}</div>
-      <div className="text-[12px] text-cream-200/80">@ {event.where}</div>
+      <div className="text-[12px] text-cream-200/80">{event.where} · {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')} left</div>
+      {remaining > 0 && <div className="mt-1 flex flex-wrap gap-1">
+        <button className="px-btn alt min-h-8 px-2 text-[11px]" aria-pressed={tracked === event.endsAt}
+          onClick={() => store.set({ trackedEvent: tracked === event.endsAt ? null : event.endsAt })}>
+          {tracked === event.endsAt ? 'Stop directions' : 'Directions'}
+        </button>
+        {atVenue && closeEnough && <button className="px-btn gold min-h-8 px-2 text-[11px]" disabled={!net}
+          onClick={() => store.set({ panel: { kind: 'event', endsAt: event.endsAt } })}>Take part</button>}
+      </div>}
     </div>
   );
 }
@@ -468,9 +493,9 @@ function MissionPanel() {
 function DialoguePanel({ objectId, dialogue, net }: { objectId: string; dialogue: NpcDialogue; net: NetClient | null }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const choice = dialogue.choice;
-  function respond() {
-    if (!choice || !net || pending) return;
+  const choices = dialogue.choices ?? (dialogue.choice ? [dialogue.choice] : []);
+  function respond(choice: DialogueChoice) {
+    if (!net || pending) return;
     setPending(true);
     const selfId = store.get().selfId;
     net.socket.timeout(5000).emit('interact', { objectId, action: choice.action }, (err, res) => {
@@ -492,8 +517,50 @@ function DialoguePanel({ objectId, dialogue, net }: { objectId: string; dialogue
   return (
     <Modal title={dialogue.name} onClose={() => store.set({ panel: null })}>
       <p className="text-base">{dialogue.text}</p>
-      {choice && <button className="px-btn gold mt-4 text-xs" disabled={pending || !net} onClick={respond}>{choice.label}</button>}
+      {choices.map((choice) => <button key={choice.action} className="px-btn gold mr-2 mt-4 text-xs" disabled={pending || !net} onClick={() => respond(choice)}>{choice.label}</button>)}
       {error && <p role="status" className="mt-3 text-maroon-700">{error}</p>}
+    </Modal>
+  );
+}
+
+function EventPanel({ endsAt, net }: { endsAt: number; net: NetClient | null }) {
+  const event = useStore((s) => s.event);
+  const [dialogue, setDialogue] = useState<NpcDialogue>();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(true);
+  const close = () => store.set({ panel: null });
+  useEffect(() => {
+    if (!net || event?.endsAt !== endsAt) return;
+    let active = true;
+    net.socket.timeout(5000).emit('eventActivity', endsAt, null, (err, res) => {
+      if (!active) return;
+      setPending(false);
+      if (err || !res?.ok) setError(res?.error ?? 'Could not reach the event.');
+      else setDialogue(res.dialogue);
+    });
+    return () => { active = false; };
+  }, [endsAt, event?.endsAt, net]);
+
+  function respond(action: string) {
+    if (!net || pending) return;
+    setPending(true);
+    setError('');
+    net.socket.timeout(5000).emit('eventActivity', endsAt, action, (err, res) => {
+      setPending(false);
+      if (err || !res?.ok) setError(res?.error ?? 'Could not send your reply.');
+      else setDialogue(res.dialogue);
+    });
+  }
+
+  return (
+    <Modal title={dialogue?.name ?? event?.title ?? 'Campus event'} onClose={close}>
+      {event?.endsAt !== endsAt ? <p>This event has ended.</p> : <>
+        {dialogue && <p>{dialogue.text}</p>}
+        {dialogue?.choices?.map((choice) => <button key={choice.action} className="px-btn gold mr-2 mt-3 text-xs"
+          onClick={() => respond(choice.action)} disabled={pending}>{choice.label}</button>)}
+        {pending && !dialogue && <p role="status">Checking the venue…</p>}
+        {error && <p role="status" className="mt-2 text-maroon-700">{error}</p>}
+      </>}
     </Modal>
   );
 }
@@ -502,6 +569,7 @@ function Panels({ net }: { net: NetClient | null }) {
   const panel = useStore((s) => s.panel);
   if (!panel) return null;
   if (panel.kind === 'menu') return <MenuPanel objectId={panel.objectId} menuId={panel.menuId} />;
+  if (panel.kind === 'event') return <EventPanel key={panel.endsAt} endsAt={panel.endsAt} net={net} />;
   if (panel.kind === 'mission') return <MissionPanel />;
   if (panel.kind === 'dialogue') return <DialoguePanel key={panel.objectId} {...panel} net={net} />;
   if (panel.kind === 'notice') return <NoticePanel objectId={panel.objectId} net={net} />;
@@ -608,29 +676,53 @@ function MobileTools({ net }: { net: NetClient | null }) {
 const flagArrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
 const flagDirections = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
 
-function FlagGuide() {
+function directions(target: MeetFlag, current: string, self: { x: number; y: number }, reached: string, radius = 2) {
+  let area = target.area;
+  let next: string | undefined;
+  while (area !== current && area !== 'campus') {
+    next = area;
+    area = getArea(area)?.exit?.area ?? 'campus';
+  }
+  const map = getArea(current);
+  const door = map?.objects.find((obj) =>
+    area !== current ? obj.interact === 'exit' : obj.interact === 'door' && obj.target === next);
+  const entry = next && getArea(next)?.exit;
+  const rect = door?.interact === 'door' ? doorRect(door) : door;
+  const destination = target.area === current ? { x: target.localX, y: target.localY }
+    : rect ? { x: (rect.x + rect.w / 2) * TILE, y: (rect.y + rect.h / 2) * TILE }
+    : entry && entry.area === current ? entry : target;
+  const dx = destination.x - self.x;
+  const dy = destination.y - self.y;
+  const distance = Math.hypot(dx, dy) / TILE;
+  if (distance <= (target.area === current ? radius : 2)) {
+    if (target.area === current) return reached;
+    return area !== current ? `Exit ${map?.name ?? 'this room'}` : `Enter ${getArea(next ?? '')?.name ?? target.areaName}`;
+  }
+  const angle = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+  const arrow = `${flagArrows[angle]} ${flagDirections[angle]} · ${Math.max(1, Math.round(distance))} tiles`;
+  return area !== current ? `To the exit · ${arrow}` : arrow;
+}
+
+function NavigationGuides({ net }: { net: NetClient | null }) {
   const player = useStore((s) => s.campusPlayers.find((p) => p.id === s.followedFlag));
+  const event = useStore((s) => s.event?.endsAt === s.trackedEvent ? s.event : null);
   const self = useStore((s) => s.self);
   const area = useStore((s) => s.area);
-  const areaName = useStore((s) => s.areaName);
   const covered = useStore((s) => s.bigMap || !!s.panel || s.escMenu);
-  if (!player?.flag || !self || covered) return null;
-  const flag = player.flag;
-  const sameArea = area === flag.area;
-  const exit = getArea(flag.area)?.exit;
-  const directlyInside = exit?.area === area;
-  const dx = (sameArea ? flag.localX : directlyInside ? exit.x : flag.x) - self.x;
-  const dy = (sameArea ? flag.localY : directlyInside ? exit.y : flag.y) - self.y;
-  const distance = Math.hypot(dx, dy) / TILE;
-  const direction = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
-  const heading = !sameArea && !directlyInside && area !== 'campus' ? `Exit ${areaName} first`
-    : distance <= 2 ? (sameArea ? 'You reached the flag' : `Enter ${area === 'campus' && exit && exit.area !== 'campus' ? getArea(exit.area)?.name ?? flag.areaName : flag.areaName}`)
-    : `${flagArrows[direction]} ${flagDirections[direction]} · ${Math.round(distance)} tiles`;
-
+  if (!self || covered || (!player?.flag && !event)) return null;
   return (
-    <aside className="flag-guide px-panel-dark" aria-label="Flag directions">
-      <div><strong>{player.name}’s flag</strong><br />{heading}</div>
-      <button className="underline" onClick={() => store.set({ followedFlag: null })}>Stop following</button>
+    <aside className="flag-guide px-panel-dark" aria-label="Directions">
+      {player?.flag && <div className="flex items-center justify-between gap-3">
+        <div><strong>{player.name}’s meetup</strong><br />{directions(player.flag, area, self, 'You reached the flag')}</div>
+        <button className="min-h-9 underline" onClick={() => net?.followMeetFlag(null)}>Stop following</button>
+      </div>}
+      {event && <div className="flex items-center justify-between gap-3 text-mustard-400">
+        <div><strong>{event.title}</strong><br />{directions({
+          area: event.area ?? 'campus', areaName: event.where, x: event.x * TILE, y: event.y * TILE,
+          localX: event.localX ?? event.x * TILE, localY: event.localY ?? event.y * TILE,
+        }, area, self, 'You’re at the event', event.id === 'football' ? 8 : 4)}</div>
+        <button className="min-h-9 underline" onClick={() => store.set({ trackedEvent: null })}>Stop directions</button>
+      </div>}
     </aside>
   );
 }
@@ -640,7 +732,7 @@ export function HUD({ mobile, net }: { mobile: boolean; net: NetClient | null })
   return (
     <div className="pointer-events-none absolute inset-0 font-pixel mobile-hud">
       <ProfileCard />
-      <TopRight />
+      <TopRight net={net} />
       <Toasts />
       <Banner />
       {mobile ? <MobileTools net={net} /> : (
@@ -651,7 +743,7 @@ export function HUD({ mobile, net }: { mobile: boolean; net: NetClient | null })
         </>
       )}
       <Minimap map={campus} mobile={mobile} net={net} />
-      <FlagGuide />
+      <NavigationGuides net={net} />
       <Panels net={net} />
       <EscMenu mobile={mobile} />
     </div>

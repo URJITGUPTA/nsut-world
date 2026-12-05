@@ -1,6 +1,6 @@
 import {
   DEFAULT_AVATAR, TILE, getArea, moveBody, nearestFree, pitchLocal, pitchPoint,
-  type AreaMap, type CampusEvent, type Emote, type ItemIcon,
+  type AreaMap, type CampusEvent, type Emote, type ItemIcon, type NpcDialogue,
 } from '@nsut/shared';
 import type { Instance, ServerPlayer } from './Instance';
 
@@ -41,13 +41,48 @@ const SCENES: Record<Exclude<CampusEvent['id'], 'football'>, Scene> = {
   },
   quiz: {
     names: ['Shreya', 'Ishaan', 'Rhea'], positions: [[0, 3], [-2, 4], [2, 4]],
-    cues: [[0, 'Which planet has the shortest day?', 'question'], [1, 'Jupiter?', 'question'], [0, 'Correct. One point!', 'thumbs'], [2, 'Okay, my turn.', 'wave']],
+    cues: [[0, 'Come try a question from the quiz club!', 'wave'], [2, 'Take a guess. We’re all learning.', 'thumbs']],
   },
   placement: {
     room: 'tnp', names: ['Prateek', 'Janvi', 'Nakul'], positions: [[14, 5]], seats: true,
     cues: [[0, 'Tell me about a project you’re proud of.', 'question'], [1, 'I made a campus bus tracker.'], [0, 'Good. Now tell me what you’d improve.', 'thumbs']],
   },
 };
+
+const SONGS = [
+  { action: 'monsoon', label: 'Monsoon on Campus', line: 'Rain on the rooftops, chai going cold…' },
+  { action: 'metro', label: 'Last Metro Home', line: 'One more song before the last train home…' },
+  { action: 'lamps', label: 'Under the Campus Lights', line: 'Under the campus lights, we’re still wide awake…' },
+];
+
+const QUIZ = [
+  { question: 'Which planet has the shortest day?', choices: ['Mars', 'Jupiter', 'Saturn'], correct: 'Jupiter', explanation: 'Jupiter rotates in about ten hours.' },
+  { question: 'Which gas makes up most of Earth’s atmosphere?', choices: ['Oxygen', 'Argon', 'Nitrogen'], correct: 'Nitrogen', explanation: 'Nitrogen makes up about 78 percent of the atmosphere.' },
+  { question: 'Which instrument measures atmospheric pressure?', choices: ['Barometer', 'Anemometer', 'Thermometer'], correct: 'Barometer', explanation: 'A barometer measures air pressure.' },
+];
+
+const ACTIVITIES = {
+  hackathon: { intro: 'We’re testing our campus shuttle tracker. How would you help us test it?', choices: [
+    { action: 'routes', label: 'Test the route on foot', reply: 'Great. We’ll compare the app’s stops with the actual route.' },
+    { action: 'offline', label: 'Try it with no signal', reply: 'Good catch. We should tell riders when their bus location is out of date.' },
+  ], emote: 'thumbs' },
+  chai: { intro: 'Pull up a chair. What are you having?', choices: [
+    { action: 'cup', label: 'Join the chai round', reply: 'Here’s your chai. Sit with us for a bit!' },
+  ], item: 'chai' },
+  rehearsal: { intro: 'We’re about to start the chorus. Want to dance with us?', choices: [
+    { action: 'dance', label: 'Dance through the chorus', reply: 'Five, six, seven, eight! Nice work keeping the beat.' },
+  ], emote: 'music' },
+  study: { intro: 'We’ve got a quiet table for the next few minutes. Want to read with us?', choices: [
+    { action: 'read', label: 'Pick up a book', reply: 'Here you go. Find a seat and read for as long as you like.' },
+  ], item: 'book' },
+  lassi: { intro: 'We’re taking a lassi break. Want a glass?', choices: [
+    { action: 'glass', label: 'Join the lassi break', reply: 'Here’s a chilled glass. Come stand in the shade with us.' },
+  ], item: 'glass' },
+  placement: { intro: 'Let’s practice. How would you start answering “Tell me about a project you’re proud of”?', choices: [
+    { action: 'problem', label: 'Explain the problem I solved', reply: 'Good opening. Now explain what you personally did and how you measured the result.' },
+    { action: 'team', label: 'Describe what I contributed', reply: 'Good. Add enough context to explain why your part mattered to the team.' },
+  ], emote: 'thumbs' },
+} satisfies Record<string, { intro: string; choices: { action: string; label: string; reply: string }[]; emote?: Emote; item?: ItemIcon }>;
 
 interface PlayerSlot {
   player: ServerPlayer;
@@ -63,11 +98,16 @@ export class CampusEventDirector {
   private origins: { x: number; y: number }[] = [];
   private nextAction = 0;
   private cue = 0;
+  private quiz = QUIZ[0];
+  private responses = new Map<string, string>();
+  private teams = new Map<string, 1 | -1>();
+  private songQueue: { who: string; song: (typeof SONGS)[number] }[] = [];
 
   constructor(private inst: Instance, private campus: AreaMap) {}
 
   start(event: CampusEvent) {
     this.nextAction = this.cue = 0;
+    this.quiz = QUIZ[Math.floor(Math.random() * QUIZ.length)];
     if (event.id === 'football') {
       this.startFootball();
       return this.cast;
@@ -105,7 +145,59 @@ export class CampusEventDirector {
     this.formation = [];
     this.scene = undefined;
     this.origins = [];
+    this.responses.clear();
+    this.teams.clear();
+    this.songQueue = [];
     return cast;
+  }
+
+  talk(event: CampusEvent | null, p: ServerPlayer, npc: ServerPlayer, action?: string) {
+    if (!event || Date.now() >= event.endsAt ||
+      (!this.cast.includes(npc) && !(event.id === 'football' && npc === this.inst.npcs.footballPlayer))) return;
+    return this.activity(event, p, action ?? null);
+  }
+
+  activity(event: CampusEvent, p: ServerPlayer, action: string | null): NpcDialogue {
+    const host = this.cast[0];
+    const name = event.id === 'football' ? 'Kushagra' : host.name;
+    if (event.id === 'football') {
+      const previous = this.teams.get(p.id);
+      const teamName = (side: number) => side === 1 ? 'Maroon' : 'Blue';
+      if (previous) return { name, text: `You’re on Team ${teamName(previous)}. Get open for a pass, then kick toward the ${teamName(-previous)} goal.` };
+      if (action === 'maroon' || action === 'blue') {
+        this.teams.set(p.id, action === 'maroon' ? 1 : -1);
+        return this.activity(event, p, null);
+      }
+      return { name, text: 'Pick a team. Your teammates can pass to you when you’re open on the pitch.',
+        choices: [{ action: 'maroon', label: 'Join Team Maroon' }, { action: 'blue', label: 'Join Team Blue' }] };
+    }
+
+    const previous = this.responses.get(p.id);
+    if (previous) return { name, text: previous };
+    const respond = (text: string) => {
+      this.responses.set(p.id, text);
+      return { name, text };
+    };
+    if (event.id === 'quiz') {
+      if (action && this.quiz.choices.includes(action)) {
+        this.inst.emote(p, action === this.quiz.correct ? 'thumbs' : 'question');
+        return respond((action === this.quiz.correct ? 'Correct! ' : `The answer is ${this.quiz.correct}. `) + this.quiz.explanation);
+      }
+      return { name, text: this.quiz.question, choices: this.quiz.choices.map((label) => ({ action: label, label })) };
+    }
+    if (event.id === 'openmic') {
+      const song = SONGS.find((entry) => entry.action === action);
+      if (!song) return { name, text: 'What should we perform next?', choices: SONGS };
+      if (Date.now() + 5000 * (this.songQueue.length + 1) >= event.endsAt) return { name, text: 'We’re wrapping up. Request a song at the next open mic!' };
+      this.songQueue.push({ who: p.name, song });
+      return respond(`“${song.label}” is on the setlist. Listen near the stage.`);
+    }
+    const activity: { intro: string; choices: { action: string; label: string; reply: string }[]; emote?: Emote; item?: ItemIcon } = ACTIVITIES[event.id];
+    const choice = activity.choices.find((entry) => entry.action === action);
+    if (!choice) return { name, text: activity.intro, choices: activity.choices };
+    if (activity.emote) this.inst.emote(p, activity.emote);
+    if (activity.item) this.inst.hold(p, activity.item);
+    return respond(choice.reply);
   }
 
   tick(dt: number, now: number) {
@@ -129,6 +221,13 @@ export class CampusEventDirector {
     );
     if (!audience) {
       this.nextAction = now + 400;
+      return;
+    }
+    const song = this.songQueue.shift();
+    if (song) {
+      this.inst.say(this.cast[0], `For ${song.who} — ${song.song.label}! ♪ ${song.song.line}`);
+      this.inst.emote(this.cast[0], 'music');
+      this.nextAction = now + 5000;
       return;
     }
     this.inst.say(actor, text);
@@ -172,7 +271,14 @@ export class CampusEventDirector {
       const p = slot.player;
       const d = distance(p);
       if (chasers.has(slot) && !playerOnBall) {
-        const aim = pitchPoint(field, slot.side * (field.halfLength + 12), 0);
+        const goal = pitchPoint(field, slot.side * (field.halfLength + 12), 0);
+        const receiver = [...this.inst.players.values()].find((player) => {
+          if (!player.socketId || player.area !== 'campus' || player.vehicle || this.teams.get(player.id) !== slot.side) return false;
+          const position = pitchLocal(field, player.x, player.y);
+          const forward = (position.along - along) * slot.side;
+          return forward >= 12 && forward <= 9 * TILE && Math.abs(position.across) < field.halfWidth;
+        });
+        const aim = receiver ?? goal;
         if (d < 18) {
           p.moving = p.running = false;
           if (now >= this.nextAction) {

@@ -148,7 +148,10 @@ export class WorldScene extends Phaser.Scene {
     s.on('world', (w) => this.setWorld(w));
     s.on('notices', (n) => store.set({ notices: n }));
     s.on('event', (e) => {
-      store.set({ event: e });
+      store.set((state) => ({
+        event: e,
+        trackedEvent: e?.endsAt === state.trackedEvent ? state.trackedEvent : null,
+      }));
       this.updateEventMarker();
     });
     s.on('online', (n) => store.set({ online: n }));
@@ -215,7 +218,10 @@ export class WorldScene extends Phaser.Scene {
 
   private onJoined(res: JoinResponse, resumed: boolean) {
     if (res.world) this.setWorld(res.world);
-    store.set({ notices: res.notices ?? [], event: res.event ?? null, showtime: res.showtime ?? null, journal: res.journal ?? null });
+    store.set((state) => ({
+      notices: res.notices ?? [], event: res.event ?? null, showtime: res.showtime ?? null, journal: res.journal ?? null,
+      trackedEvent: res.event?.endsAt === state.trackedEvent ? state.trackedEvent : null,
+    }));
     const { profile } = store.get();
     if (res.name && res.name !== profile.name) store.set({ profile: { ...profile, name: res.name } });
     this.loadArea(res.area ?? 'campus', res.x!, res.y!, res.dir ?? 'down', res.roster ?? []);
@@ -385,9 +391,13 @@ export class WorldScene extends Phaser.Scene {
     this.eventMarker?.destroy();
     this.eventMarker = null;
     const e = store.get().event;
-    if (!e || !this.map || this.map.id !== 'campus') return;
-    this.eventMarker = this.add.image(e.x * TILE + 8, e.y * TILE - 10, 'fx_event').setDepth(DEPTH_OVERHEAD + 10);
-    this.tweens.add({ targets: this.eventMarker, y: e.y * TILE - 16, yoyo: true, repeat: -1, duration: 600, ease: 'Sine.InOut' });
+    if (!e || !this.map) return;
+    const outdoors = this.map.id === 'campus';
+    if (!outdoors && (this.map.id !== e.area || e.localX === undefined || e.localY === undefined)) return;
+    const x = outdoors ? e.x * TILE : e.localX!;
+    const y = outdoors ? e.y * TILE : e.localY! - 24;
+    this.eventMarker = this.add.image(x, y - 10, 'fx_event').setDepth(DEPTH_OVERHEAD + 10);
+    this.tweens.add({ targets: this.eventMarker, y: y - 16, yoyo: true, repeat: -1, duration: 600, ease: 'Sine.InOut' });
   }
 
   /** Parked vehicles are standalone images; ridden ones are drawn by their rider. */
@@ -667,6 +677,7 @@ export class WorldScene extends Phaser.Scene {
             passenger,
             vehicles: this.map.id === 'campus' ? this.vehicles : [],
             ball: this.ball,
+            driverName: (id) => this.remotes.get(id)?.char.name ?? st.campusPlayers.find((player) => player.id === id)?.name,
             npcs: [...this.remotes.entries()].filter(([, r]) => r.char.npc && !r.char.species && r.char.root.visible)
               .map(([id, r]) => ({ id, x: r.char.x, y: r.char.y, name: r.char.name })),
             animals: [...this.remotes.entries()].filter(([, r]) => r.char.species && r.char.root.visible).map(([id, r]) => ({ id, x: r.char.x, y: r.char.y, species: r.char.species! })),

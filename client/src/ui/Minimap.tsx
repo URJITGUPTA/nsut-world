@@ -95,6 +95,7 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
   const selfId = useStore((s) => s.selfId);
   const players = useStore((s) => s.campusPlayers);
   const followed = useStore((s) => s.followedFlag);
+  const campusEvent = useStore((s) => s.event);
   const ownFlag = players.find((p) => p.id === selfId)?.flag;
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -271,6 +272,15 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
                 <button className="px-btn gold px-2 text-xs" disabled={!net || saving} onClick={() => setFlag(true)}>{ownFlag ? 'Move my flag here' : 'Flag my location'}</button>
                 {ownFlag && <button className="px-btn alt px-2 text-xs" disabled={saving} onClick={() => setFlag(false)}>Remove my flag</button>}
               </div>
+              {ownFlag && <div className="mt-2 text-sm text-[#ffb9df]">
+                <strong>My meetup</strong>
+                {players.some((p) => p.followingFlag === selfId) ?
+                  <ul>{players.filter((p) => p.followingFlag === selfId).map((p) =>
+                    <li key={p.id}>{p.name} · {p.atMeetup ? 'Arrived' : 'On the way'}</li>)}</ul>
+                  : <p>When players follow your flag, they’ll appear here.</p>}
+              </div>}
+              {campusEvent && <button className="px-btn alt mt-2 min-h-9 px-2 text-xs" onClick={() =>
+                store.set({ trackedEvent: campusEvent.endsAt, bigMap: false })}>Directions to {campusEvent.where}</button>}
               <h3 className="mt-3 font-display text-xs">Players online</h3>
               {!list.length && <p className="text-cream-200">No other players on this campus.</p>}
               <ul className="scroll-thin mt-2 space-y-2 overflow-auto">
@@ -280,8 +290,11 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
                       <span className="block font-semibold">{p.name}</span>
                       <span className="block text-sm text-cream-200">{describe(p)}</span>
                     </button>
+                    {p.followingFlag && <p className="mb-1 text-sm text-[#ffb9df]">
+                      {p.atMeetup ? 'Arrived at' : 'On the way to'} {p.followingFlag === selfId ? 'your' : `${players.find((host) => host.id === p.followingFlag)?.name ?? 'a player'}’s`} meetup
+                    </p>}
                     {p.flag && (
-                      <button className="mb-1 w-full text-left text-[#ffb9df] underline" onClick={() => { store.set({ followedFlag: p.id, bigMap: false }); }}>
+                      <button className="mb-1 w-full text-left text-[#ffb9df] underline" disabled={!net} onClick={() => net?.followMeetFlag(p.id, close)}>
                         {followed === p.id ? 'Resume following' : 'Follow flag'} · {describe(p.flag)}
                       </button>
                     )}

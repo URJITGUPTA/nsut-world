@@ -6,6 +6,7 @@ export type Panel =
   | { kind: 'notice'; objectId: string }
   | { kind: 'dialogue'; objectId: string; dialogue: NpcDialogue }
   | { kind: 'mission' }
+  | { kind: 'event'; endsAt: number }
   | { kind: 'donation'; objectId: string; donation: TempleDonation }
   | { kind: 'message'; title: string; text: string }
   | null;
@@ -49,6 +50,7 @@ export interface GameStore {
   nearby: { id: string; name: string; npc?: boolean }[];
   notices: Notice[];
   event: CampusEvent | null;
+  trackedEvent: number | null;
   toasts: { id: number; text: string }[];
   self: { x: number; y: number } | null;
   dots: MiniDot[];
@@ -107,6 +109,7 @@ let state: GameStore = {
   nearby: [],
   notices: [],
   event: null,
+  trackedEvent: null,
   toasts: [],
   self: null,
   dots: [],

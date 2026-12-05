@@ -35,6 +35,17 @@ export class Showtime {
     return this.inst.createNpc(name, { ...DEFAULT_AVATAR, shirtColor, backpack: 0 }, area, spot.x, spot.y);
   }
 
+  snapshot(p: ServerPlayer) {
+    return this.progress.get(p);
+  }
+
+  restore(p: ServerPlayer, progress: Progress | undefined) {
+    if (!progress || !['fountain', 'canteen', 'return', 'complete'].includes(progress.stage) ||
+      !Number.isSafeInteger(progress.endsAt) || progress.endsAt <= 0 ||
+      progress.endsAt > Date.now() + SHOWTIME_LIMIT_MS) return;
+    this.progress.set(p, { stage: progress.stage, endsAt: progress.endsAt });
+  }
+
   status(p: ServerPlayer): ShowtimeStatus {
     const progress = this.progress.get(p);
     const stage = !progress ? 'available' : progress.stage !== 'complete' && Date.now() >= progress.endsAt ? 'expired' : progress.stage;

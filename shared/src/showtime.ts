@@ -13,5 +13,11 @@ export interface ShowtimeStatus {
 export interface NpcDialogue {
   name: string;
   text: string;
-  choice?: { action: string; label: string };
+  choice?: DialogueChoice;
+  choices?: DialogueChoice[];
+}
+
+export interface DialogueChoice {
+  action: string;
+  label: string;
 }
