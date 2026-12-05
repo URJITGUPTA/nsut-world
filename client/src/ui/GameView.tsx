@@ -34,7 +34,7 @@ export function GameView() {
       window.removeEventListener('nsut:leave', leave);
       net.disconnect();
       game.destroy(true);
-      store.set({ chat: [], selfId: null, panel: null, escMenu: false, prompt: null, dots: [], campusPlayers: [], followedFlag: null, showtime: null, nearby: [], event: null, bigMap: false, chatFocused: false, driverVehicle: null, passenger: false });
+      store.set({ chat: [], selfId: null, panel: null, escMenu: false, prompt: null, dots: [], campusPlayers: [], followedFlag: null, showtime: null, journal: null, trackedMission: 'showtime', nearby: [], event: null, bigMap: false, chatFocused: false, driverVehicle: null, passenger: false });
     };
   }, []);
 

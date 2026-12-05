@@ -1,4 +1,5 @@
 import { doorApproach } from '../collision';
+import { PASSPORT_STOPS } from '../missions';
 import { TILE } from '../constants';
 import { AreaBuilder } from './builder';
 import { BUILDINGS } from './campus';
@@ -280,6 +281,10 @@ export function buildInterior(id: string): AreaMap | null {
   b.fill(T.ExitMat, ex, h - 2, 2, 1);
   b.prop('pot', 1, h - 2);
   def.layout(b, w, h);
+  const stamp = PASSPORT_STOPS.find((stop) => stop.area === id);
+  if (stamp) b.prop('campus_stamp', stamp.x, stamp.y, { id: `${id}:stamp` });
+  if (id === 'library') b.prop('easter_note', 16, 4, { id: 'library:egg', name: 'Old library card' });
+  if (id === 'temple') b.prop('easter_note', 10, 6, { id: 'temple:egg', name: 'Folded paper' });
   // Exit trigger sits on the mat.
   b.objects.push({
     id: `${id}:exit`,

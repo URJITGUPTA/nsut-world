@@ -133,6 +133,10 @@ export class WorldScene extends Phaser.Scene {
       this.lastSent.x = p.x;
       this.lastSent.y = p.y;
     });
+    s.on('missions', (journal, message) => {
+      store.set({ journal });
+      if (message) toast(message);
+    });
     s.on('chat', (m) => this.onChat(m));
     s.on('emote', ({ id, emote }) => {
       const c = id === store.get().selfId ? this.me : this.remotes.get(id)?.char;
@@ -212,7 +216,7 @@ export class WorldScene extends Phaser.Scene {
 
   private onJoined(res: JoinResponse, resumed: boolean) {
     if (res.world) this.setWorld(res.world);
-    store.set({ notices: res.notices ?? [], event: res.event ?? null, showtime: res.showtime ?? null });
+    store.set({ notices: res.notices ?? [], event: res.event ?? null, showtime: res.showtime ?? null, journal: res.journal ?? null });
     const { profile } = store.get();
     if (res.name && res.name !== profile.name) store.set({ profile: { ...profile, name: res.name } });
     this.loadArea(res.area ?? 'campus', res.x!, res.y!, res.dir ?? 'down', res.roster ?? []);
@@ -463,15 +467,20 @@ export class WorldScene extends Phaser.Scene {
         this.useDoor(t);
         return;
       case 'notice':
-        store.set({ panel: { kind: 'notice' } });
+        store.set({ panel: { kind: 'notice', objectId: t.id } });
         this.audio.blip();
         return;
+      case 'mission':
+      case 'egg':
       case 'talk': {
         const area = this.map?.id;
         s.timeout(5000).emit('interact', { objectId: t.id }, (err, res) => {
           if (!this.me?.root.active || this.map?.id !== area || store.get().panel) return;
-          if (err || !res?.ok || !res.dialogue) return toast(res?.error ?? 'Could not start the conversation.');
-          store.set({ showtime: res.showtime ?? null, panel: { kind: 'dialogue', objectId: t.id, dialogue: res.dialogue } });
+          if (err || !res?.ok) return toast(res?.error ?? 'Could not interact.');
+          if (res.journal) store.set({ journal: res.journal });
+          if (res.showtime) store.set({ showtime: res.showtime });
+          if (res.dialogue) store.set({ panel: { kind: 'dialogue', objectId: t.id, dialogue: res.dialogue } });
+          if (res.message) toast(res.message);
           this.audio.blip();
         });
         return;
@@ -772,7 +781,7 @@ export class WorldScene extends Phaser.Scene {
     this.offs.forEach((f) => f());
     this.offs = [];
     const s = this.net.socket;
-    for (const ev of ['snapshot', 'roster', 'correct', 'chat', 'emote', 'world', 'notices', 'event', 'online', 'goal', 'honk', 'say'] as const) s.off(ev);
+    for (const ev of ['snapshot', 'roster', 'correct', 'chat', 'emote', 'world', 'notices', 'event', 'online', 'goal', 'honk', 'say', 'missions'] as const) s.off(ev);
     this.audio.engine(null, 0);
     this.net.onJoined = null;
   }

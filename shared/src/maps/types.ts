@@ -14,6 +14,8 @@ export type InteractKind =
   | 'sit'
   | 'menu'
   | 'donation'
+  | 'mission'
+  | 'egg'
   | 'notice'
   | 'read'
   | 'atm'

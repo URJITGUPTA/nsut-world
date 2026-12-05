@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, formatHour, hourAt, periodOf, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
+import { EMOTES, MENUS, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, formatHour, hourAt, periodOf, type CampusMissionId, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
-import { store, useStore } from '../state/store';
+import { store, toast, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
 import { AvatarEditor } from './AvatarEditor';
 import { Minimap } from './Minimap';
@@ -327,7 +327,19 @@ function MenuPanel({ objectId, menuId }: { objectId: string; menuId: string }) {
   );
 }
 
-function NoticePanel() {
+function NoticePanel({ objectId, net }: { objectId: string; net: NetClient | null }) {
+  const canPin = useStore((s) => s.area === 'jcbose' && s.journal?.readyToPin);
+  const [pinning, setPinning] = useState(false);
+  const pinMenu = () => {
+    if (!net || pinning) return;
+    setPinning(true);
+    net.socket.timeout(5000).emit('interact', { objectId, action: 'mess-pin' }, (err, res) => {
+      setPinning(false);
+      if (err || !res?.ok) return toast(res?.error ?? 'Could not pin the menu.');
+      if (res.journal) store.set({ journal: res.journal });
+      if (res.message) toast(res.message);
+    });
+  };
   const notices = useStore((s) => s.notices);
   const [text, setText] = useState('');
   const close = () => store.set({ panel: null });
@@ -343,6 +355,7 @@ function NoticePanel() {
           </div>
         ))}
       </div>
+      {canPin && <button className="px-btn gold mt-4 text-xs" disabled={pinning || !net} onClick={pinMenu}>Pin corrected menu</button>}
       <div className="mt-4 flex gap-2">
         <input className="px-input flex-1 text-[14px]" placeholder="Pin a notice (shared with everyone)" value={text} maxLength={160} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
         <button
@@ -396,12 +409,15 @@ function MissionButton() {
   if (!mission) return null;
   return (
     <button className="px-panel-dark min-h-11 px-3 text-sm" onClick={() => store.set({ panel: { kind: 'mission' } })}>
-      {mission.stage === 'available' ? 'Missions' : SHOWTIME_TITLE}
+      Missions
     </button>
   );
 }
 
 function MissionPanel() {
+  const journal = useStore((s) => s.journal);
+  const tracked = useStore((s) => s.trackedMission);
+  const [selected, setSelected] = useState<CampusMissionId | 'showtime'>(tracked);
   const mission = useStore((s) => s.showtime);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -410,13 +426,40 @@ function MissionPanel() {
   }, []);
   const remaining = Math.max(0, Math.ceil(((mission?.endsAt ?? now) - now) / 1000));
   const timed = mission?.stage === 'fountain' || mission?.stage === 'canteen' || mission?.stage === 'return';
+  const entry = journal?.missions.find((item) => item.id === selected);
+  const complete = selected === 'showtime' ? mission?.stage === 'complete' : entry?.complete;
+  const hasMarker = selected === 'showtime' ? !!mission : !!entry?.marker;
+  const objective = selected === 'showtime'
+    ? timed && !remaining ? 'Time is up. Talk to Meher inside the Mini Auditorium to try again.' : mission?.objective
+    : entry?.objective;
   return (
-    <Modal title={SHOWTIME_TITLE} onClose={() => store.set({ panel: null })}>
-      <p className="text-base">{timed && !remaining ? 'Time is up. Talk to Meher inside the Mini Auditorium to try again.' : mission?.objective}</p>
-      {timed && remaining > 0 && <p className="mt-2 font-display text-sm text-maroon-700">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')} left</p>}
-      {mission?.stage === 'complete' && <p className="mt-2 font-display text-sm text-maroon-700">Mission complete</p>}
-      {mission?.stage !== 'complete' && (
-        <button className="px-btn alt mt-4 text-xs" onClick={() => store.set({ panel: null, bigMap: true })}>Show on map</button>
+    <Modal title="Missions" onClose={() => store.set({ panel: null })}>
+      <div className="grid gap-1.5">
+        <button className="px-panel-dark min-h-11 px-3 text-left text-sm" aria-pressed={selected === 'showtime'} onClick={() => setSelected('showtime')}>
+          {SHOWTIME_TITLE}{mission?.stage === 'complete' ? ' ✓' : ''}
+        </button>
+        {journal?.missions.map((item) => (
+          <button key={item.id} className="px-panel-dark min-h-11 px-3 text-left text-sm" aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>
+            {item.title}{item.complete ? ' ✓' : ''}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 rounded-sm border border-maroon-700/30 px-3 py-2">
+        <h3 className="font-display text-xs">{selected === 'showtime' ? SHOWTIME_TITLE : entry?.title}</h3>
+        <p className="mt-1 text-base">{objective}</p>
+        {selected === 'showtime' && timed && remaining > 0 && (
+          <p className="mt-2 font-display text-xs text-maroon-700">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')} left</p>
+        )}
+        {complete && <p className="mt-2 font-display text-xs text-maroon-700">Mission complete</p>}
+        {!complete && hasMarker && (
+          <button className="px-btn alt mt-3 text-xs" onClick={() => store.set({ panel: null, bigMap: true, trackedMission: selected })}>Show on map</button>
+        )}
+      </div>
+      {!!journal?.discoveries.length && (
+        <div className="mt-4">
+          <h3 className="font-display text-xs">Discoveries {journal.discoveries.length}/{journal.hiddenCount}</h3>
+          <ul className="mt-1 text-sm">{journal.discoveries.map((name) => <li key={name}>{name}</li>)}</ul>
+        </div>
       )}
     </Modal>
   );
@@ -431,7 +474,10 @@ function DialoguePanel({ objectId, dialogue, net }: { objectId: string; dialogue
     setPending(true);
     const selfId = store.get().selfId;
     net.socket.timeout(5000).emit('interact', { objectId, action: choice.action }, (err, res) => {
-      if (res?.showtime && store.get().selfId === selfId) store.set({ showtime: res.showtime });
+      if (store.get().selfId === selfId) {
+        if (res?.showtime) store.set({ showtime: res.showtime });
+        if (res?.journal) store.set({ journal: res.journal });
+      }
       const active = store.get().panel;
       if (active?.kind !== 'dialogue' || active.dialogue !== dialogue) return;
       setPending(false);
@@ -458,7 +504,7 @@ function Panels({ net }: { net: NetClient | null }) {
   if (panel.kind === 'menu') return <MenuPanel objectId={panel.objectId} menuId={panel.menuId} />;
   if (panel.kind === 'mission') return <MissionPanel />;
   if (panel.kind === 'dialogue') return <DialoguePanel key={panel.objectId} {...panel} net={net} />;
-  if (panel.kind === 'notice') return <NoticePanel />;
+  if (panel.kind === 'notice') return <NoticePanel objectId={panel.objectId} net={net} />;
   if (panel.kind === 'donation') return <DonationPanel objectId={panel.objectId} donation={panel.donation} net={net} />;
   return (
     <Modal title={panel.title} onClose={() => store.set({ panel: null })}>

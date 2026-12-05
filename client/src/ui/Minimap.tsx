@@ -189,9 +189,11 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
           g.fillStyle = Math.sin(t) > 0 ? '#e0a82e' : '#7a1f2e';
           g.fillRect(s.event.x * scale - ox - 3, s.event.y * scale - oy - 3, 7, 7);
         }
-        if (s.showtime && s.showtime.stage !== 'complete') {
-          const expires = s.showtime.endsAt && s.showtime.endsAt <= Date.now();
-          const marker = expires ? LANDMARKS.miniaud : s.showtime.marker;
+        const tracked = s.journal?.missions.find((m) => m.id === s.trackedMission && !m.complete);
+        const showtime = s.trackedMission === 'showtime' && s.showtime?.stage !== 'complete' ? s.showtime : null;
+        const expired = showtime?.endsAt && showtime.endsAt <= Date.now();
+        const marker = showtime ? (expired ? LANDMARKS.miniaud : showtime.marker) : tracked?.marker;
+        if (marker) {
           const x = marker.x * scale - ox;
           const y = marker.y * scale - oy;
           g.fillStyle = '#2a2230';

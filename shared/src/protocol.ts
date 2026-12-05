@@ -112,8 +112,10 @@ export interface JoinRequest {
 }
 
 import type { NpcDialogue, ShowtimeStatus } from './showtime';
+import type { MissionJournal } from './missions';
 
 export interface JoinResponse {
+  journal?: MissionJournal;
   showtime?: ShowtimeStatus;
   ok: boolean;
   error?: string;
@@ -165,6 +167,7 @@ export interface TempleDonation {
 }
 
 export interface InteractResponse {
+  journal?: MissionJournal;
   dialogue?: NpcDialogue;
   showtime?: ShowtimeStatus;
   donation?: TempleDonation;
@@ -195,6 +198,7 @@ export interface VoicePeer {
 }
 
 export interface ServerToClient {
+  missions: (journal: MissionJournal, message?: string) => void;
   voicePeers: (peers: VoicePeer[]) => void;
   voiceFrame: (sender: string, pcm: ArrayBuffer | string) => void;
   snapshot: (s: Snapshot) => void;

@@ -23,6 +23,7 @@ import {
   type Weather,
 } from '@nsut/shared';
 import { authMode, requireAuth, verifyAccessToken } from './auth';
+import { CORRECTED_MESS_NOTICE, MESS_COMPLETE } from './missions';
 import { Instance, sanitizeText, type ServerPlayer } from './Instance';
 import { NoticeStore } from './notices';
 import { RateLimiter } from './rate';
@@ -184,6 +185,7 @@ io.on('connection', (socket) => {
       notices: notices.all(),
       event: inst.event,
       showtime: inst.showtime.status(p),
+      journal: inst.missions.status(p),
       online: inst.activeCount,
     });
   });
@@ -226,7 +228,13 @@ io.on('connection', (socket) => {
   socket.on('interact', (req, ack) => {
     if (!ctx || typeof ack !== 'function' || !req || typeof req.objectId !== 'string') return;
     if (!ctx.player.limits.interact.take()) return ack({ ok: false, error: 'Slow down!' });
-    ack(ctx.inst.interact(ctx.player, { objectId: req.objectId, action: typeof req.action === 'string' ? req.action : undefined, seat: typeof req.seat === 'number' ? req.seat : undefined }));
+    const result = ctx.inst.interact(ctx.player, { objectId: req.objectId, action: typeof req.action === 'string' ? req.action : undefined, seat: typeof req.seat === 'number' ? req.seat : undefined });
+    if (result.ok && result.message === MESS_COMPLETE && req.action === 'mess-pin' &&
+      !notices.all().some((n) => n.text === CORRECTED_MESS_NOTICE)) {
+      notices.add(CORRECTED_MESS_NOTICE, ctx.player.name);
+      for (const inst of instances) for (const q of inst.players.values()) if (q.socketId) io.to(q.socketId).emit('notices', notices.all());
+    }
+    ack(result);
   });
 
   socket.on('stand', () => {

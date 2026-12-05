@@ -3,6 +3,7 @@ export * from './avatar';
 export * from './content';
 export * from './football';
 export * from './showtime';
+export * from './missions';
 export * from './world';
 export * from './protocol';
 export * from './collision';

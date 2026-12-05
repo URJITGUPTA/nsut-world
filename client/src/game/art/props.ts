@@ -243,6 +243,20 @@ const ART: Record<string, () => PropArt> = {
       for (let x = 4; x < 12; x += 2) rect(g, x, 18, 1, 2, P.steelDark);
       rect(g, 5, 23, 6, 1, P.black);
     }),
+  campus_stamp: () =>
+    make('campus_stamp', 13, 15, (g) => {
+      rect(g, 3, 8, 7, 6, '#64506e');
+      rect(g, 2, 6, 9, 4, '#9271a7');
+      rect(g, 4, 2, 5, 5, '#f0dac2');
+      rect(g, 5, 3, 3, 3, '#a74562');
+      rect(g, 4, 13, 5, 1, '#e6b67e');
+    }),
+  easter_note: () =>
+    make('easter_note', 8, 6, (g) => {
+      rect(g, 1, 1, 6, 4, '#e3d5ab');
+      rect(g, 2, 2, 4, 1, '#9e8265');
+      rect(g, 2, 4, 2, 1, '#bda583');
+    }, { layer: 'ground' }),
   chillpoint: () =>
     make('chillpoint', 82, 66, (g) => {
       // Turquoise pillars, dark roller shutters and a cream fascia from the reference.

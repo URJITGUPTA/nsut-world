@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type CampusPlayer, type ChatMsg, type Notice, type NpcDialogue, type ShowtimeStatus, type TempleDonation, type VehicleKind, type WorldState } from '@nsut/shared';
+import { DEFAULT_AVATAR, type AvatarConfig, type CampusEvent, type CampusMissionId, type MissionJournal, type CampusPlayer, type ChatMsg, type Notice, type NpcDialogue, type ShowtimeStatus, type TempleDonation, type VehicleKind, type WorldState } from '@nsut/shared';
 
 export type Panel =
   | { kind: 'menu'; objectId: string; menuId: string }
-  | { kind: 'notice' }
+  | { kind: 'notice'; objectId: string }
   | { kind: 'dialogue'; objectId: string; dialogue: NpcDialogue }
   | { kind: 'mission' }
   | { kind: 'donation'; objectId: string; donation: TempleDonation }
@@ -43,6 +43,8 @@ export interface GameStore {
   chatFocused: boolean;
   prompt: string | null;
   showtime: ShowtimeStatus | null;
+  journal: MissionJournal | null;
+  trackedMission: CampusMissionId | 'showtime';
   panel: Panel;
   nearby: { id: string; name: string; npc?: boolean }[];
   notices: Notice[];
@@ -99,6 +101,8 @@ let state: GameStore = {
   chatFocused: false,
   prompt: null,
   showtime: null,
+  journal: null,
+  trackedMission: 'showtime',
   panel: null,
   nearby: [],
   notices: [],

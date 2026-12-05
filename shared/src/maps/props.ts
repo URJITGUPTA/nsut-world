@@ -80,6 +80,8 @@ export const PROPS: Record<string, PropDef> = {
   cyclestand: { w: 4, h: 1, solid: false },
   notice: { w: 2, h: 1, solid: true, interact: 'notice', name: 'Notice board' },
   atm: { w: 1, h: 1, solid: true, interact: 'atm', name: 'ATM' },
+  campus_stamp: { w: 1, h: 1, solid: false, interact: 'mission', name: 'Passport stamp' },
+  easter_note: { w: 1, h: 1, solid: false, interact: 'egg' },
   chillpoint: { w: 5, h: 4, solid: true, interact: 'menu', name: 'Chill Point' },
   street_litter: { w: 1, h: 1, solid: false },
   garbage_bags: { w: 1, h: 1, solid: false },

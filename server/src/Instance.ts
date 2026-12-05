@@ -58,6 +58,7 @@ import {
   type WorldState,
 } from '@nsut/shared';
 import { NoticeStore } from './notices';
+import { CampusMissions } from './missions';
 import { Showtime } from './showtime';
 import { CampusEventDirector } from './eventScenes';
 import { NpcDirector, npcLimits } from './npcs';
@@ -142,6 +143,7 @@ export class Instance {
     this.npcs = new NpcDirector(this);
     this.npcs.spawn();
     this.showtime = new Showtime(this);
+    this.missions = new CampusMissions(this);
     this.eventDirector = new CampusEventDirector(this, this.campus);
     this.animals = new AnimalDirector(this);
     this.animals.spawn();
@@ -149,6 +151,7 @@ export class Instance {
     this.kalki.spawn();
   }
 
+  readonly missions: CampusMissions;
   readonly showtime: Showtime;
   readonly npcs: NpcDirector;
   readonly animals: AnimalDirector;
@@ -403,6 +406,15 @@ export class Instance {
         p.x = safe.x;
         p.y = safe.y;
       }
+      if (!force) {
+        const riders = passenger ? [p] : v.passengers.flatMap((id) => {
+          const rider = id ? this.players.get(id) : undefined;
+          return rider ? [rider] : [];
+        });
+        for (const rider of riders) {
+          for (const finisher of this.missions.droppedOff(rider, v)) this.sendMissions(finisher, 'Mission complete: One More Seat');
+        }
+      }
       if (passenger) v.passengers[p.passengerSeat!] = null;
       else {
         v.rider = null;
@@ -443,12 +455,17 @@ export class Instance {
       if (p.vehicle || p.seat || Math.hypot(npc.x - p.x, npc.y - p.y) > INTERACT_RANGE + 9) {
         return { ok: false, error: 'Move closer to talk.' };
       }
-      return { ok: true, dialogue: this.showtime.talk(p, npc, req.action) ?? this.npcs.dialogue(npc), showtime: this.showtime.status(p) };
+      return { ok: true, dialogue: this.showtime.talk(p, npc, req.action) ?? this.missions.talk(p, npc, req.action) ?? this.npcs.dialogue(npc), showtime: this.showtime.status(p), journal: this.missions.status(p) };
     }
 
     const obj = findObject(map, req.objectId);
     if (!obj) return { ok: false, error: 'Nothing there.' };
     if (distToObject(obj, p.x, p.y) > INTERACT_RANGE + 8) return { ok: false, error: 'Too far away.' };
+
+    if (obj.interact === 'mission' || obj.interact === 'egg' || req.action === 'mess-pin') {
+      if (p.vehicle || p.seat) return { ok: false, error: 'Stand here on foot to interact.' };
+      return this.missions.interact(p, obj, req.action) ?? { ok: false, error: 'Nothing to do here yet.' };
+    }
 
     // Seating (benches, desks, tables, sofas, computers)
     if (obj.seats && (obj.interact === 'sit' || (obj.interact === 'computer' && req.action !== 'use'))) {
@@ -540,6 +557,7 @@ export class Instance {
       p.vehicle = id;
       p.passengerSeat = seat;
       this.syncPassenger(p, v);
+      this.missions.boarded(p, v);
       return { ok: true, x: p.x, y: p.y, dir: p.dir, passengerSeat: seat, message: 'Riding along. You can get out when the vehicle stops.' };
     }
     v.rider = p.id;
@@ -636,6 +654,8 @@ export class Instance {
         const side = end === 1 ? 1 : 0;
         if (this.lastKicker && this.lastKicker.id !== this.npcs.footballPlayer?.id) {
           this.score[side === 0 ? 1 : 0]++;
+          const finisher = this.missions.goal(this.players.get(this.lastKicker.id));
+          if (finisher) this.sendMissions(finisher, 'Mission complete: The Last Goal');
           this.io.to(this.room('campus')).emit('goal', { scorer: this.lastKicker.name, side, score: this.score });
         }
         this.lastKicker = null;
@@ -747,6 +767,14 @@ export class Instance {
     this.startEvent(pick(options));
   }
 
+  sendMissions(p: ServerPlayer, message?: string) {
+    if (p.socketId) this.io.to(p.socketId).emit('missions', this.missions.status(p), message);
+  }
+
+  private updateMissionDestinations() {
+    for (const p of this.players.values()) if (p.socketId) this.sendMissions(p);
+  }
+
   private startEvent(def: (typeof CAMPUS_EVENTS)[number]) {
     this.endEvent();
     const at = LANDMARKS[def.anchor];
@@ -754,6 +782,7 @@ export class Instance {
     const cast = this.eventDirector.start(this.event);
     if (cast.length) this.io.to(this.room(cast[0].area)).emit('roster', { add: cast.map((p) => this.info(p)) });
     this.io.to(this.allRooms()).emit('event', this.event);
+    this.updateMissionDestinations();
     this.systemChat(null, `Campus event: ${def.title} at ${def.where}! (marked on your mini-map)`);
   }
 
@@ -764,6 +793,7 @@ export class Instance {
     if (cast.length) this.io.to(this.room(cast[0].area)).emit('roster', { remove: cast.map((p) => p.id) });
     this.event = null;
     this.io.to(this.allRooms()).emit('event', null);
+    this.updateMissionDestinations();
     this.nextEventAt = Date.now() + 60_000 + Math.random() * 60_000;
   }
 

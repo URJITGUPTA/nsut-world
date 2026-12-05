@@ -1,3 +1,4 @@
+import { PASSPORT_STOPS } from '../missions';
 import { doorApproach } from '../collision';
 import { TILE } from '../constants';
 import { AreaBuilder, type BuildingSpec } from './builder';
@@ -432,6 +433,9 @@ function place(b: AreaBuilder) {
   for (const [x, y] of [[14, 2], [13, 6], [19, 7], [15, 9], [14, 11], [18, 12], [6, 13], [14, 18], [13, 23]]) {
     b.prop('street_litter', x, y);
   }
+  const stamp = PASSPORT_STOPS.find((stop) => stop.area === 'campus')!;
+  b.prop('campus_stamp', stamp.x, stamp.y, { id: 'campus:stamp' });
+  b.prop('easter_note', 20, 10, { id: 'chillpoint:egg', name: 'Faded receipt' });
   b.prop('garbage_bags', 20, 9);
   b.prop('garbage_bags', 15, 12);
   for (const [x, y] of [[11, 4], [11, 9], [7, 12], [10, 18], [11, 22]]) {
