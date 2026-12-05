@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, MAX_STAMINA, LOW_STAMINA, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, doorRect, pitchLocal, formatHour, hourAt, periodOf, type CampusMissionId, type DialogueChoice, type MeetFlag, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
+import { EMOTES, MENUS, MAX_STAMINA, LOW_STAMINA, NPC_QUESTION_MAX, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, doorRect, pitchLocal, formatHour, hourAt, periodOf, type CampusMissionId, type DialogueChoice, type MeetFlag, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, toast, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -519,6 +519,53 @@ function MissionPanel() {
   );
 }
 
+function ShopQuestions({ objectId, mode, net }: { objectId: string; mode: 'ai' | 'guide'; net: NetClient | null }) {
+  const [question, setQuestion] = useState('');
+  const [reply, setReply] = useState<{ question: string; text: string; source: 'ai' | 'guide' }>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  function ask() {
+    const text = question.trim();
+    if (!net || !text || pending) return;
+    const panel = store.get().panel;
+    setPending(true);
+    setError('');
+    net.socket.timeout(6500).emit('askNpc', objectId, text, (err, response) => {
+      if (store.get().panel !== panel) return;
+      setPending(false);
+      if (err || !response?.ok) {
+        setError(response && !response.ok ? response.error : 'Could not reach didi. Try again.');
+        return;
+      }
+      setQuestion('');
+      setReply({ question: text, text: response.text, source: response.source });
+    });
+  }
+
+  return (
+    <form className="mt-4 space-y-2" onSubmit={(e) => { e.preventDefault(); ask(); }}>
+      <div aria-live="polite">
+        {reply && <div className="break-words border-l-2 border-maroon-700 bg-cream-100 p-2">
+          <p className="text-sm"><strong>You</strong> {reply.question}</p>
+          <p className="mt-1"><strong>Didi</strong> {reply.text}</p>
+          {mode === 'ai' && reply.source === 'guide' && <p className="text-xs">Campus guide reply</p>}
+        </div>}
+        {pending && <p className="text-sm">Didi is thinking…</p>}
+        {error && <p className="text-sm text-maroon-700">{error}</p>}
+      </div>
+      <label htmlFor="shop-question" className="block text-sm">Ask didi a question</label>
+      <div className="flex flex-wrap gap-2">
+        <input id="shop-question" className="min-w-[12rem] flex-1 border-2 border-ink-900 bg-cream-50 px-2 py-1 text-base"
+          maxLength={NPC_QUESTION_MAX} value={question} readOnly={pending}
+          onChange={(e) => setQuestion(e.target.value)} placeholder="What should I eat?" />
+        <button className="px-btn gold min-h-10 px-3 text-xs" disabled={!net || pending || !question.trim()}>Ask</button>
+      </div>
+      {mode === 'ai' && <p className="text-xs">AI replies send your question and in-game context to OpenAI.</p>}
+    </form>
+  );
+}
+
 function DialoguePanel({ objectId, dialogue, net }: { objectId: string; dialogue: NpcDialogue; net: NetClient | null }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -546,6 +593,7 @@ function DialoguePanel({ objectId, dialogue, net }: { objectId: string; dialogue
   return (
     <Modal title={dialogue.name} onClose={() => store.set({ panel: null })}>
       <p className="text-base">{dialogue.text}</p>
+      {dialogue.questions && <ShopQuestions objectId={objectId} mode={dialogue.questions} net={net} />}
       {choices.map((choice) => <button key={choice.action} className="px-btn gold mr-2 mt-4 text-xs" disabled={pending || !net} onClick={() => respond(choice)}>{choice.label}</button>)}
       {error && <p role="status" className="mt-3 text-maroon-700">{error}</p>}
     </Modal>

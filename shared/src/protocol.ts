@@ -239,7 +239,11 @@ export interface ServerToClient {
   say: (s: { id: string; text: string; sound?: Species }) => void;
 }
 
+export const NPC_QUESTION_MAX = 240;
+export type NpcAnswer = { ok: true; text: string; source: 'ai' | 'guide' } | { ok: false; error: string };
+
 export interface ClientToServer {
+  askNpc: (id: string, question: string, ack: (res: NpcAnswer) => void) => void;
   voiceEnable: (enabled: boolean, format?: 'base64') => void;
   voiceFrame: (pcm: ArrayBuffer | string) => void;
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;

@@ -54,6 +54,7 @@ import {
   type InteractResponse,
   type ItemIcon,
   type MenuItem,
+  type NpcAnswer,
   type PlayerInfo,
   type PlayerState,
   type ServerToClient,
@@ -69,6 +70,7 @@ import { NpcDirector, npcLimits } from './npcs';
 import { AnimalDirector } from './animals';
 import { Kalki } from './kalki';
 import { RateLimiter } from './rate';
+import { answerShopQuestion, shopGuideMode } from './shopGuide';
 
 type IO = Server<ClientToServer, ServerToClient>;
 type Sock = Socket<ClientToServer, ServerToClient>;
@@ -512,6 +514,30 @@ export class Instance {
     });
   }
 
+  private withinTalkRange(p: ServerPlayer, npc: ServerPlayer) {
+    return p.area === npc.area && !p.vehicle && !p.seat && !p.finishEatingAt &&
+      Math.hypot(npc.x - p.x, npc.y - p.y) <= INTERACT_RANGE + 9;
+  }
+
+  async askNpc(p: ServerPlayer, id: string, question: string): Promise<NpcAnswer> {
+    const npc = this.players.get(id);
+    if (!npc || !this.npcs.isShopGuide(npc)) return { ok: false, error: 'Talk to Sunita at Mother Dairy to ask a question.' };
+    if (!this.withinTalkRange(p, npc)) return { ok: false, error: 'Move closer to Amul wali didi to ask.' };
+    const distance = (shop: string) => {
+      const object = this.campus.objects.find((candidate) => candidate.target === shop);
+      return object ? distToObject(object, p.x, p.y) : Infinity;
+    };
+    const event = this.event && Date.now() < this.event.endsAt
+      ? { title: this.event.title, where: this.event.where } : null;
+    return answerShopQuestion(question, {
+      area: getArea(p.area)!.name,
+      stamina: Math.ceil(p.stamina ?? MAX_STAMINA),
+      heldFood: p.heldFood,
+      nearestShop: distance('safal') < distance('dairy') ? 'Safal' : 'Mother Dairy',
+      event,
+    });
+  }
+
   interact(p: ServerPlayer, req: InteractRequest): InteractResponse {
     if (p.finishEatingAt) return { ok: false, error: 'Finish eating first.' };
     const map = getArea(p.area)!;
@@ -526,8 +552,15 @@ export class Instance {
     const npc = this.players.get(req.objectId);
     if (npc?.npc && npc.area === p.area) {
       if (npc.species) return this.animals.interact(p, npc);
-      if (p.vehicle || p.seat || Math.hypot(npc.x - p.x, npc.y - p.y) > INTERACT_RANGE + 9) {
+      if (!this.withinTalkRange(p, npc)) {
         return { ok: false, error: 'Move closer to talk.' };
+      }
+      if (this.npcs.isShopGuide(npc)) {
+        return { ok: true, dialogue: {
+          name: 'Amul wali didi',
+          text: 'Namaste, beta! I’m Sunita. Ask me what to eat, what’s on the menu, or what’s happening on campus.',
+          questions: shopGuideMode,
+        } };
       }
       return { ok: true, dialogue: this.showtime.talk(p, npc, req.action) ?? this.missions.talk(p, npc, req.action)
         ?? this.eventDirector.talk(this.event, p, npc, req.action) ?? this.npcs.dialogue(npc), showtime: this.showtime.status(p), journal: this.missions.status(p) };

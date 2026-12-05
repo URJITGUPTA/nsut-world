@@ -10,6 +10,7 @@ import {
   INSTANCE_CAPACITY,
   NAME_MAX,
   NAME_MIN,
+  NPC_QUESTION_MAX,
   SNAPSHOT_HZ,
   BALL_HZ,
   WEATHERS,
@@ -255,6 +256,26 @@ io.on('connection', (socket) => {
     }
     if (result.ok && (result.journal || result.showtime)) socket.emit('progress', ctx.inst.progressFor(ctx.player));
     ack(result);
+  });
+
+  const questions = new RateLimiter(3, 1 / 8);
+  let awaitingAnswer = false;
+  socket.on('askNpc', async (id, text, ack) => {
+    if (typeof ack !== 'function') return;
+    const current = ctx;
+    if (!current || current.player.socketId !== socket.id) return ack({ ok: false, error: 'Join campus to ask a question.' });
+    const question = sanitizeText(text, NPC_QUESTION_MAX);
+    if (typeof id !== 'string' || typeof text !== 'string' || !question || text.length > NPC_QUESTION_MAX) {
+      return ack({ ok: false, error: `Enter a question up to ${NPC_QUESTION_MAX} characters.` });
+    }
+    if (awaitingAnswer || !questions.take()) return ack({ ok: false, error: 'Give didi a moment and try again.' });
+    awaitingAnswer = true;
+    try {
+      const answer = await current.inst.askNpc(current.player, id, question);
+      if (socket.connected && current.player.socketId === socket.id) ack(answer);
+    } finally {
+      awaitingAnswer = false;
+    }
   });
 
   socket.on('eat', (ack) => {

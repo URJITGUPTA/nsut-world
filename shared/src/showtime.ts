@@ -13,6 +13,7 @@ export interface ShowtimeStatus {
 export interface NpcDialogue {
   name: string;
   text: string;
+  questions?: 'ai' | 'guide';
   choice?: DialogueChoice;
   choices?: DialogueChoice[];
 }

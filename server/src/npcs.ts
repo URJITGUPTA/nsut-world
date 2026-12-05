@@ -50,6 +50,7 @@ const SHOPKEEPERS = [
   },
   {
     name: 'Sunita',
+    answersQuestions: true,
     avatar: { ...DEFAULT_AVATAR, hair: 4, shirt: 2, shirtColor: 9, pants: 1, backpack: 0 },
     welcome: 'Namaste beta! Kaisi chal rahi hai classes?',
     reply: 'Bilkul beta. Take your time, I’m right here if you need anything.',
@@ -94,6 +95,7 @@ export class NpcDirector {
   private footballer?: { player: ServerPlayer; kickAt: number };
   private gossip?: { players: ServerPlayer[]; route: [number, number][]; progress: number; pauseUntil: number; nextLine: number; line: number; topic: number };
   private chillVisitors?: { smoker: ServerPlayer; drinker: ServerPlayer; nextSmoke: number; nextSip: number; nextLine: number };
+  private shopGuide?: ServerPlayer;
   private shopkeepers: { player: ServerPlayer; welcome: string; reply: string }[] = [];
   private routine: { player: ServerPlayer; route: [number, number][] }[] = [];
   private routinePhase?: keyof typeof ROUTINE_LINES;
@@ -133,7 +135,9 @@ export class NpcDirector {
         const x = (dairy.x + 0.5 + i * (dairy.w - 1)) * TILE;
         const y = (dairy.y + dairy.h + i) * TILE + 11;
         const spot = nearestFree(this.campus, x, y);
-        return { player: this.inst.createNpc(keeper.name, keeper.avatar, 'campus', spot.x, spot.y), welcome: keeper.welcome, reply: keeper.reply };
+        const player = this.inst.createNpc(keeper.name, keeper.avatar, 'campus', spot.x, spot.y);
+        if (keeper.answersQuestions) this.shopGuide = player;
+        return { player, welcome: keeper.welcome, reply: keeper.reply };
       });
     }
 
@@ -541,6 +545,10 @@ export class NpcDirector {
         b.until = now + 4000 + Math.random() * 9000;
       }
     }
+  }
+
+  isShopGuide(npc: ServerPlayer | undefined) {
+    return npc !== undefined && npc === this.shopGuide;
   }
 
   dialogue(npc: ServerPlayer) {

@@ -30,6 +30,10 @@ npm run build        # builds client/dist
 npm start            # one Node process serves the client and the socket server on $PORT
 ```
 
+### Amul wali didi’s dialogue
+
+Sunita answers typed questions at Mother Dairy. The campus guide can answer about food, stamina and the current event. To enable OpenAI replies, set `OPENAI_API_KEY` as a server-side environment variable on Render and redeploy. Set `NPC_OPENAI_MODEL` to override the default `gpt-4.1-mini`. The campus guide also handles replies when OpenAI is unavailable.
+
 ## Controls
 
 | Action | Keys |
