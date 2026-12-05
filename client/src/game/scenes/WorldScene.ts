@@ -170,7 +170,6 @@ export class WorldScene extends Phaser.Scene {
     s.on('goal', (g) => {
       store.set({ score: g.score });
       if (g.scorer) toast(`${g.scorer} scored! ${g.score[0]} – ${g.score[1]}`);
-      this.audio.cheer();
     });
   }
 

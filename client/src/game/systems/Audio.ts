@@ -126,10 +126,6 @@ export class AudioManager {
     this.tone(1760, 0.25, 'sine', 0.07);
     this.tone(1760, 0.25, 'sine', 0.07, undefined, undefined, 0.14);
   }
-  cheer() {
-    this.burst(1.2, 1400, 0.25, 0.6);
-    [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.18, 'square', 0.05, undefined, undefined, i * 0.09));
-  }
   thunder() {
     this.burst(2.2, 90, 0.9, 0.7);
     this.burst(1.4, 160, 0.4, 0.8, 0.15);
