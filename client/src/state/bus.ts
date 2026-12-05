@@ -3,7 +3,7 @@ import type { Emote } from '@nsut/shared';
 /** Commands from the React UI to the running game scene. */
 export interface BusEvents {
   interact: void;
-  eat: void;
+  consume: void;
   honk: void;
   emote: Emote;
   chat: string;

@@ -24,10 +24,13 @@ import {
   TEMPLE_DONATION_AMOUNTS,
   TEMPLE_OFFERING_BALANCE,
   MAX_STAMINA,
-  EAT_DURATION_MS,
+  CONSUME_DURATION_MS,
+  REST_DELAY_MS,
+  SEATED_STAMINA_PER_SECOND,
+  STANDING_STAMINA_PER_SECOND,
   footSpeed,
   staminaCost,
-  foodRecovery,
+  consumableRecovery,
   WEATHERS,
   distToObject,
   doorRect,
@@ -53,7 +56,7 @@ import {
   type InteractRequest,
   type InteractResponse,
   type ItemIcon,
-  type MenuItem,
+  type Consumable,
   type NpcAnswer,
   type PlayerInfo,
   type PlayerState,
@@ -87,8 +90,9 @@ export interface ServerPlayer extends PlayerState {
   /** Remaining movement distance allowance (px). */
   moveBudget: number;
   heldUntil: number;
-  heldFood?: MenuItem;
-  finishEatingAt?: number;
+  heldConsumable?: Consumable;
+  lastPhysicalMoveAt?: number;
+  finishConsumingAt?: number;
   templeDonated?: number;
   disconnectedAt: number | null;
   userId: string | null;
@@ -307,7 +311,7 @@ export class Instance {
    */
   handleMove(p: ServerPlayer, x: number, y: number, dir: Dir, moving: boolean, running = false) {
     if (p.passengerSeat !== undefined) return;
-    if (p.finishEatingAt) {
+    if (p.finishConsumingAt) {
       if (Math.hypot(x - p.x, y - p.y) > 0.2) this.correct(p);
       return;
     }
@@ -340,6 +344,7 @@ export class Instance {
       return;
     }
     p.moveBudget -= dist;
+    if (dist > 0) p.lastPhysicalMoveAt = now;
     p.x = x;
     p.y = y;
     p.dir = dir;
@@ -368,7 +373,7 @@ export class Instance {
   // ---------------------------------------------------------------- doors
 
   useDoor(p: ServerPlayer, doorId: string, socket: Sock) {
-    if (p.finishEatingAt) return { ok: false, error: 'Finish eating first.' };
+    if (p.finishConsumingAt) return { ok: false, error: 'Finish your food or drink first.' };
     const map = getArea(p.area)!;
     const door = findObject(map, doorId);
     if (!door) return { ok: false, error: 'No door here.' };
@@ -425,7 +430,7 @@ export class Instance {
       p.y = seat.standY;
     }
     p.seat = null;
-    p.lastMoveAt = Date.now();
+    p.lastPhysicalMoveAt = p.lastMoveAt = Date.now();
   }
 
   private syncPassenger(p: ServerPlayer, v: ServerVehicle) {
@@ -478,44 +483,60 @@ export class Instance {
     p.passengerSeat = undefined;
     p.moving = false;
     p.running = false;
-    p.lastMoveAt = Date.now();
+    p.lastPhysicalMoveAt = p.lastMoveAt = Date.now();
     p.moveBudget = 0;
     return true;
   }
 
   hold(p: ServerPlayer, icon: ItemIcon, ms = 8000) {
-    if (p.finishEatingAt) return;
+    if (p.finishConsumingAt) return;
     p.held = icon;
-    p.heldFood = undefined;
+    p.heldConsumable = undefined;
     p.heldUntil = Date.now() + ms;
   }
 
-  eat(p: ServerPlayer): InteractResponse {
-    if (p.finishEatingAt) return { ok: false, error: 'You’re already eating.' };
-    if (!p.heldFood) return { ok: false, error: 'Pick up food from a stall or the mess first.' };
-    if (p.vehicle) return { ok: false, error: 'Get out of the vehicle to eat.' };
-    p.finishEatingAt = Date.now() + EAT_DURATION_MS;
+  holdConsumable(p: ServerPlayer, item: Consumable) {
+    if (p.finishConsumingAt) return;
+    this.hold(p, item.icon, Infinity);
+    p.heldConsumable = item;
+  }
+
+  consume(p: ServerPlayer, requiredVerb?: Consumable['verb']): InteractResponse {
+    if (p.finishConsumingAt) return { ok: false, error: 'Finish your food or drink first.' };
+    const item = p.heldConsumable;
+    if (!item || (requiredVerb && item.verb !== requiredVerb)) return { ok: false, error: 'Pick up something to eat or drink first.' };
+    if (p.vehicle) return { ok: false, error: `Get out of the vehicle to ${item.verb}.` };
+    p.finishConsumingAt = Date.now() + CONSUME_DURATION_MS;
     p.moving = p.running = false;
     return { ok: true, x: p.x, y: p.y };
   }
 
-  private finishEating(p: ServerPlayer, now: number) {
-    if (!p.finishEatingAt || now < p.finishEatingAt) return;
-    p.finishEatingAt = undefined;
-    const food = p.heldFood;
-    if (!food) return;
-    p.heldFood = undefined;
+  private finishConsuming(p: ServerPlayer, now: number) {
+    if (!p.finishConsumingAt || now < p.finishConsumingAt) return;
+    p.finishConsumingAt = undefined;
+    const item = p.heldConsumable;
+    if (!item) return;
+    p.heldConsumable = undefined;
     p.held = null;
     const previous = p.stamina ?? MAX_STAMINA;
-    p.stamina = Math.min(MAX_STAMINA, previous + foodRecovery(food.id));
+    p.stamina = Math.min(MAX_STAMINA, previous + consumableRecovery(item));
     p.lastMoveAt = now;
-    this.io.to(this.room(p.area)).emit('ate', {
-      id: p.id, name: food.name, restored: Math.ceil(p.stamina) - Math.ceil(previous),
-    });
+    const result = { id: p.id, name: item.name, restored: Math.ceil(p.stamina) - Math.ceil(previous) };
+    this.io.to(this.room(p.area)).emit('consumed', { ...result, verb: item.verb });
+    if (item.verb === 'eat') this.io.to(this.room(p.area)).emit('ate', result);
+  }
+
+  private recoverStamina(p: ServerPlayer, now: number, dt: number) {
+    const stamina = p.stamina ?? MAX_STAMINA;
+    if (p.npc || !p.socketId || p.vehicle || p.finishConsumingAt || stamina >= MAX_STAMINA) return;
+    const restAt = (p.lastPhysicalMoveAt ?? 0) + REST_DELAY_MS;
+    const elapsed = p.seat ? dt : Math.max(0, Math.min(dt, now - restAt));
+    const rate = p.seat ? SEATED_STAMINA_PER_SECOND : STANDING_STAMINA_PER_SECOND;
+    if (elapsed > 0) p.stamina = Math.min(MAX_STAMINA, stamina + elapsed * rate / 1000);
   }
 
   private withinTalkRange(p: ServerPlayer, npc: ServerPlayer) {
-    return p.area === npc.area && !p.vehicle && !p.seat && !p.finishEatingAt &&
+    return p.area === npc.area && !p.vehicle && !p.seat && !p.finishConsumingAt &&
       Math.hypot(npc.x - p.x, npc.y - p.y) <= INTERACT_RANGE + 9;
   }
 
@@ -532,14 +553,14 @@ export class Instance {
     return answerShopQuestion(question, {
       area: getArea(p.area)!.name,
       stamina: Math.ceil(p.stamina ?? MAX_STAMINA),
-      heldFood: p.heldFood,
+      heldItem: p.heldConsumable,
       nearestShop: distance('safal') < distance('dairy') ? 'Safal' : 'Mother Dairy',
       event,
     });
   }
 
   interact(p: ServerPlayer, req: InteractRequest): InteractResponse {
-    if (p.finishEatingAt) return { ok: false, error: 'Finish eating first.' };
+    if (p.finishConsumingAt) return { ok: false, error: 'Finish your food or drink first.' };
     const map = getArea(p.area)!;
 
     // Shared vehicles live outside the static map.
@@ -621,15 +642,16 @@ export class Instance {
         if (!req.action) return { ok: true };
         const item = findMenuItem(menuId, req.action);
         if (!item) return { ok: false, error: 'Not on the menu.' };
-        const food = item.verb === 'eat';
-        this.hold(p, item.icon, food ? Infinity : undefined);
-        if (food) p.heldFood = item;
-        this.action(p, `${food ? 'grabs' : 'orders'} ${item.name}`);
-        return { ok: true, message: `You got ${item.name}${item.price ? ` for ₹${item.price}` : ''}. ${food ? 'Eat it to restore stamina.' : 'Enjoy!'}` };
+        const verb = item.verb;
+        if (verb === 'smoke') this.hold(p, item.icon);
+        else this.holdConsumable(p, { ...item, verb });
+        this.action(p, `${verb === 'eat' ? 'grabs' : 'orders'} ${item.name}`);
+        const tip = verb === 'smoke' ? '' : verb === 'eat' ? ' Eat it to restore stamina.' : ' Drink it to restore stamina.';
+        return { ok: true, message: `You got ${item.name}${item.price ? ` for ₹${item.price}` : ''}.${tip}` };
       }
       case 'cooler':
-        this.hold(p, 'water', 5000);
-        return { ok: true, message: 'Ahh, cold water. Delhi heat defeated (for now).' };
+        this.holdConsumable(p, { id: 'water', name: 'Cold Water', icon: 'water', verb: 'drink' });
+        return { ok: true, message: 'Drink the cold water to restore stamina.' };
       case 'atm':
         return { ok: true, message: pick(ATM_LINES) };
       case 'bookshelf':
@@ -989,7 +1011,8 @@ export class Instance {
     }
     // Expire held items
     for (const p of this.players.values()) {
-      this.finishEating(p, now);
+      this.recoverStamina(p, now, dt);
+      this.finishConsuming(p, now);
       if (p.held && now > p.heldUntil) p.held = null;
     }
     // Drop ghost sessions after the grace window
@@ -1015,7 +1038,10 @@ export class Instance {
       const list = byArea.get(p.area) ?? [];
       list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held,
         stamina: p.npc ? undefined : Math.ceil(p.stamina ?? MAX_STAMINA),
-        foodName: p.heldFood?.name, eating: p.finishEatingAt ? true : undefined, running: p.running || undefined, pose: p.pose ?? undefined });
+        consumable: p.heldConsumable && { name: p.heldConsumable.name, verb: p.heldConsumable.verb },
+        consuming: p.finishConsumingAt ? true : undefined,
+        foodName: p.heldConsumable?.verb === 'eat' ? p.heldConsumable.name : undefined,
+        eating: p.heldConsumable?.verb === 'eat' && p.finishConsumingAt ? true : undefined, running: p.running || undefined, pose: p.pose ?? undefined });
       byArea.set(p.area, list);
     }
     for (const [area, players] of byArea) {

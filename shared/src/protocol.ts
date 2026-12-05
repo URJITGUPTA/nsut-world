@@ -1,5 +1,5 @@
 import type { AvatarConfig } from './avatar';
-import type { CAMPUS_EVENTS, Emote, ItemIcon } from './content';
+import type { CAMPUS_EVENTS, ConsumableLabel, Emote, ItemIcon } from './content';
 import type { Dir } from './maps/types';
 import type { WorldState } from './world';
 import type { VehicleKind } from './vehicles';
@@ -37,6 +37,8 @@ export interface PlayerState {
   /** Item currently held/consumed (shown as an icon). */
   held: ItemIcon | null;
   stamina?: number;
+  consumable?: ConsumableLabel;
+  consuming?: boolean;
   foodName?: string;
   eating?: boolean;
 }
@@ -218,6 +220,7 @@ export interface VoicePeer {
 }
 
 export interface ServerToClient {
+  consumed: (result: ConsumableLabel & { id: string; restored: number }) => void;
   ate: (result: { id: string; name: string; restored: number }) => void;
   progress: (snapshot: SavedProgress) => void;
   missions: (journal: MissionJournal, message?: string) => void;
@@ -253,6 +256,7 @@ export interface ClientToServer {
   eventActivity: (endsAt: number, action: string | null, ack: (res: InteractResponse) => void) => void;
   door: (doorId: string, ack: (res: DoorResponse) => void) => void;
   interact: (req: InteractRequest, ack: (res: InteractResponse) => void) => void;
+  consume: (ack: (res: InteractResponse) => void) => void;
   eat: (ack: (res: InteractResponse) => void) => void;
   stand: () => void;
   chat: (text: string) => void;

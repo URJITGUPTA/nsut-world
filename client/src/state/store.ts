@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_AVATAR, MAX_STAMINA, type AvatarConfig, type CampusEvent, type CampusMissionId, type MissionJournal, type CampusPlayer, type ChatMsg, type Notice, type NpcDialogue, type ShowtimeStatus, type TempleDonation, type VehicleKind, type WorldState } from '@nsut/shared';
+import { DEFAULT_AVATAR, MAX_STAMINA, type AvatarConfig, type ConsumableLabel, type CampusEvent, type CampusMissionId, type MissionJournal, type CampusPlayer, type ChatMsg, type Notice, type NpcDialogue, type ShowtimeStatus, type TempleDonation, type VehicleKind, type WorldState } from '@nsut/shared';
 
 export type Panel =
   | { kind: 'menu'; objectId: string; menuId: string }
@@ -65,8 +65,8 @@ export interface GameStore {
   interactionBlocked: boolean;
   sitting: boolean;
   stamina: number;
-  foodName: string | null;
-  eating: boolean;
+  consumable: ConsumableLabel | null;
+  consuming: boolean;
 }
 
 const PROFILE_KEY = 'nsutworld.profile.v1';
@@ -127,8 +127,8 @@ let state: GameStore = {
   interactionBlocked: false,
   sitting: false,
   stamina: MAX_STAMINA,
-  foodName: null,
-  eating: false,
+  consumable: null,
+  consuming: false,
 };
 
 const listeners = new Set<() => void>();

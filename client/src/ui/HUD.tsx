@@ -19,11 +19,13 @@ import { emoteBubble } from '../game/art/fx';
 
 function StaminaMeter({ mobile }: { mobile: boolean }) {
   const stamina = useStore((s) => s.stamina);
-  const foodName = useStore((s) => s.foodName);
-  const eating = useStore((s) => s.eating);
+  const item = useStore((s) => s.consumable);
+  const consuming = useStore((s) => s.consuming);
   const riding = useStore((s) => !!s.driverVehicle || s.passenger);
   const blocked = useStore((s) => !!s.panel || s.escMenu || s.bigMap || s.chatFocused);
   const low = stamina <= LOW_STAMINA;
+  const drink = item?.verb === 'drink';
+  const action = drink ? 'Drink' : 'Eat';
   return (
     <div className="px-panel-dark mt-1 px-2 py-1.5">
       <div className="flex items-center justify-between gap-2 font-display text-[10px]">
@@ -34,12 +36,12 @@ function StaminaMeter({ mobile }: { mobile: boolean }) {
       </div>
       {low && <p role="status" className="mt-1 text-[13px] leading-tight text-mustard-400">
         {stamina === 0 ? 'Out of stamina. You’re walking slowly.' : 'Low stamina.'}{' '}
-        {foodName ? 'Eat your food to recharge.' : 'Grab food at a stall or the mess.'}
+        {item ? `${action} what you’re holding or rest to recharge.` : 'Stand still or sit down to recover. Food and drinks help too.'}
       </p>}
-      {foodName && <button type="button" title={riding ? 'Get out to eat' : undefined}
+      {item && <button type="button"
         className={`px-btn gold mt-1 w-full px-1 text-[11px] ${mobile ? 'min-h-11' : 'min-h-8'}`}
-        disabled={eating || riding || blocked} onClick={() => bus.emit('eat')}>
-        {eating ? 'Eating…' : riding ? 'Get out to eat' : `Eat ${foodName}${mobile ? '' : ' (F)'}`}
+        disabled={consuming || riding || blocked} onClick={() => bus.emit('consume')}>
+        {consuming ? (drink ? 'Drinking…' : 'Eating…') : riding ? `Get out to ${item.verb}` : `${action} ${item.name}${mobile ? '' : ' (F)'}`}
       </button>}
     </div>
   );

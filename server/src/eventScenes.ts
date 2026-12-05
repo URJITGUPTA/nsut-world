@@ -1,6 +1,6 @@
 import {
   DEFAULT_AVATAR, TILE, getArea, moveBody, nearestFree, pitchLocal, pitchPoint,
-  type AreaMap, type CampusEvent, type Emote, type ItemIcon, type NpcDialogue,
+  type AreaMap, type CampusEvent, type Emote, type ItemIcon, type Consumable, type NpcDialogue,
 } from '@nsut/shared';
 import type { Instance, ServerPlayer } from './Instance';
 
@@ -68,7 +68,7 @@ const ACTIVITIES = {
   ], emote: 'thumbs' },
   chai: { intro: 'Pull up a chair. What are you having?', choices: [
     { action: 'cup', label: 'Join the chai round', reply: 'Here’s your chai. Sit with us for a bit!' },
-  ], item: 'chai' },
+  ], item: { id: 'chai', name: 'Cutting Chai', icon: 'chai', verb: 'drink' } },
   rehearsal: { intro: 'We’re about to start the chorus. Want to dance with us?', choices: [
     { action: 'dance', label: 'Dance through the chorus', reply: 'Five, six, seven, eight! Nice work keeping the beat.' },
   ], emote: 'music' },
@@ -77,12 +77,12 @@ const ACTIVITIES = {
   ], item: 'book' },
   lassi: { intro: 'We’re taking a lassi break. Want a glass?', choices: [
     { action: 'glass', label: 'Join the lassi break', reply: 'Here’s a chilled glass. Come stand in the shade with us.' },
-  ], item: 'glass' },
+  ], item: { id: 'lassi', name: 'Sweet Lassi', icon: 'glass', verb: 'drink' } },
   placement: { intro: 'Let’s practice. How would you start answering “Tell me about a project you’re proud of”?', choices: [
     { action: 'problem', label: 'Explain the problem I solved', reply: 'Good opening. Now explain what you personally did and how you measured the result.' },
     { action: 'team', label: 'Describe what I contributed', reply: 'Good. Add enough context to explain why your part mattered to the team.' },
   ], emote: 'thumbs' },
-} satisfies Record<string, { intro: string; choices: { action: string; label: string; reply: string }[]; emote?: Emote; item?: ItemIcon }>;
+} satisfies Record<string, { intro: string; choices: { action: string; label: string; reply: string }[]; emote?: Emote; item?: ItemIcon | Consumable }>;
 
 interface PlayerSlot {
   player: ServerPlayer;
@@ -192,11 +192,12 @@ export class CampusEventDirector {
       this.songQueue.push({ who: p.name, song });
       return respond(`“${song.label}” is on the setlist. Listen near the stage.`);
     }
-    const activity: { intro: string; choices: { action: string; label: string; reply: string }[]; emote?: Emote; item?: ItemIcon } = ACTIVITIES[event.id];
+    const activity: { intro: string; choices: { action: string; label: string; reply: string }[]; emote?: Emote; item?: ItemIcon | Consumable } = ACTIVITIES[event.id];
     const choice = activity.choices.find((entry) => entry.action === action);
     if (!choice) return { name, text: activity.intro, choices: activity.choices };
     if (activity.emote) this.inst.emote(p, activity.emote);
-    if (activity.item) this.inst.hold(p, activity.item);
+    if (typeof activity.item === 'string') this.inst.hold(p, activity.item);
+    else if (activity.item) this.inst.holdConsumable(p, activity.item);
     return respond(choice.reply);
   }
 

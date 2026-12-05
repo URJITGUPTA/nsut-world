@@ -41,6 +41,7 @@ Sunita answers typed questions at Mother Dairy. The campus guide can answer abou
 | Walk | W A S D or arrow keys (diagonal speed is normalised) |
 | Run | Hold Shift while moving (on touch, push the joystick all the way) |
 | Interact (enter, sit, order, read, ride, drive, park, kick) | E |
+| Eat held food or drink a held beverage | F or the Eat / Drink button |
 | Horn / bell while riding or driving | H |
 | Chat with people nearby | Enter, type, Enter |
 | Emotes | 1–9, or the emote bar |

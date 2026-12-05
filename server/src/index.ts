@@ -278,13 +278,15 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('eat', (ack) => {
+  const consume = (ack: Parameters<ClientToServer['consume']>[0], foodOnly = false) => {
     if (typeof ack !== 'function') return;
     if (!ctx || ctx.player.socketId !== socket.id || !ctx.player.limits.interact.take()) {
       return ack({ ok: false, error: 'Try again in a moment.' });
     }
-    ack(ctx.inst.eat(ctx.player));
-  });
+    ack(ctx.inst.consume(ctx.player, foodOnly ? 'eat' : undefined));
+  };
+  socket.on('consume', (ack) => consume(ack));
+  socket.on('eat', (ack) => consume(ack, true));
 
   socket.on('stand', () => {
     if (ctx) ctx.inst.standUp(ctx.player);

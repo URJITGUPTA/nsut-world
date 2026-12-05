@@ -10,6 +10,9 @@ export interface MenuItem {
   verb: 'eat' | 'drink' | 'smoke';
 }
 
+export type Consumable = Pick<MenuItem, 'id' | 'name' | 'icon'> & { verb: 'eat' | 'drink' };
+export type ConsumableLabel = Pick<Consumable, 'name' | 'verb'>;
+
 export const TEMPLE_DONATION_AMOUNTS = [5, 10, 20, 50] as const;
 export const TEMPLE_OFFERING_BALANCE = 100;
 
