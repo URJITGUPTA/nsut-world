@@ -1,6 +1,6 @@
 /** Static game content: menus, books, campus events, emotes. */
 
-export type ItemIcon = 'chai' | 'coffee' | 'glass' | 'samosa' | 'bowl' | 'plate' | 'packet' | 'bar' | 'can' | 'bun' | 'water' | 'cola' | 'cigarette';
+export type ItemIcon = 'chai' | 'coffee' | 'glass' | 'samosa' | 'bowl' | 'plate' | 'packet' | 'bar' | 'can' | 'bun' | 'water' | 'cola' | 'cigarette' | 'book';
 
 export interface MenuItem {
   id: string;
@@ -136,7 +136,7 @@ export interface CampusEventDef {
   anchor: string;
 }
 
-export const CAMPUS_EVENTS: CampusEventDef[] = [
+export const CAMPUS_EVENTS = [
   { id: 'openmic', title: 'Open mic night', where: 'Mini Auditorium', anchor: 'miniaud' },
   { id: 'football', title: 'Friendly football match', where: 'Football ground, Sports Complex', anchor: 'field' },
   { id: 'hackathon', title: 'Mini hackathon', where: 'APJ Abdul Kalam LT Complex', anchor: 'apj' },
@@ -146,7 +146,7 @@ export const CAMPUS_EVENTS: CampusEventDef[] = [
   { id: 'lassi', title: 'Lassi break', where: 'Mother Dairy', anchor: 'dairy' },
   { id: 'quiz', title: 'Quiz club pop-up', where: 'Central Fountain', anchor: 'fountain' },
   { id: 'placement', title: 'Placement prep session', where: 'Training & Placement', anchor: 'tnp' },
-];
+] as const satisfies readonly CampusEventDef[];
 
 export const EMOTES = ['wave', 'heart', 'laugh', 'wow', 'question', 'music', 'sleep', 'thumbs', 'angry'] as const;
 export type Emote = (typeof EMOTES)[number];

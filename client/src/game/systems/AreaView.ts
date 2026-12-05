@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { TILE, doorRect, type AreaMap, type MapObject } from '@nsut/shared';
+import { TILE, doorRect, pitchPoint, type AreaMap, type FootballField, type MapObject } from '@nsut/shared';
 import { BUILDING_TOP } from '../art/buildings';
 import { TILESET_KEY, buildTileData } from '../art/tiles';
 import { ensureBuildingTexture, ensurePropTexture } from '../textures';
@@ -53,9 +53,44 @@ export class AreaView {
     const shadows = scene.add.graphics().setDepth(DEPTH_SHADOW);
     this.objects.push(shadows);
 
+    if (map.field) this.drawFootballGoals(map.field);
     for (const o of map.objects) {
       if (o.type === 'building') this.addBuilding(o, shadows);
       else this.addProp(o, shadows);
+    }
+  }
+
+  private drawFootballGoals(field: FootballField) {
+    for (const end of [-1, 1]) {
+      const line = end * field.halfLength;
+      const outer = line + end * 15;
+      const half = field.goalHalfWidth;
+      const a = pitchPoint(field, line, -half);
+      const b = pitchPoint(field, line, half);
+      const c = pitchPoint(field, outer, -half);
+      const d = pitchPoint(field, outer, half);
+      const goal = this.scene.add.graphics().setDepth(Math.max(a.y, b.y, c.y, d.y));
+      this.objects.push(goal);
+
+      goal.fillStyle(0x141c23, 0.22).fillPoints([a, b, d, c], true);
+      goal.lineStyle(1, 0xe1e9e5, 0.56);
+      for (let across = -half; across <= half; across += 5) {
+        const front = pitchPoint(field, line, across);
+        const back = pitchPoint(field, outer, across);
+        goal.lineBetween(front.x, front.y - 12, back.x, back.y);
+      }
+      for (const t of [0.25, 0.5, 0.75, 1]) {
+        goal.lineBetween(a.x + (c.x - a.x) * t, a.y - 12 + (c.y - a.y + 12) * t,
+          b.x + (d.x - b.x) * t, b.y - 12 + (d.y - b.y + 12) * t);
+      }
+      goal.lineStyle(3, 0x354357, 0.85);
+      goal.lineBetween(a.x, a.y, a.x, a.y - 12);
+      goal.lineBetween(b.x, b.y, b.x, b.y - 12);
+      goal.lineBetween(a.x, a.y - 12, b.x, b.y - 12);
+      goal.lineStyle(2, 0xf6f4e8, 1);
+      goal.lineBetween(a.x, a.y, a.x, a.y - 12);
+      goal.lineBetween(b.x, b.y, b.x, b.y - 12);
+      goal.lineBetween(a.x, a.y - 12, b.x, b.y - 12);
     }
   }
 

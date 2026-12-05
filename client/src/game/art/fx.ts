@@ -140,6 +140,12 @@ const ITEM_DRAW: Record<ItemIcon, (g: Ctx) => void> = {
     rect(g, 1, 5, 2, 2, '#bd8756');
     rect(g, 8, 5, 1, 2, '#d7744d');
   },
+  book: (g) => {
+    rect(g, 0, 3, 10, 5, '#85513e');
+    rect(g, 1, 2, 4, 5, '#f4dfb8');
+    rect(g, 5, 2, 4, 5, '#e5cda6');
+    rect(g, 5, 3, 1, 4, '#a88160');
+  },
   bun: (g) => {
     ellipse(g, 5, 5, 4, 3, '#d9a441');
     rect(g, 2, 5, 6, 1, '#f4f0e6');

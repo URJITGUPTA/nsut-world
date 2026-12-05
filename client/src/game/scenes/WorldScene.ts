@@ -226,6 +226,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onSnapshot(snap: Snapshot) {
+    const score = store.get().score;
+    if (snap.score && (score[0] !== snap.score[0] || score[1] !== snap.score[1])) store.set({ score: snap.score });
     const now = performance.now();
     const selfId = store.get().selfId;
     for (const p of snap.players) {

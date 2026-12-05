@@ -3,7 +3,7 @@ import { TILE } from '../constants';
 import { AreaBuilder, type BuildingSpec } from './builder';
 import { OSM_CAMPUS as O } from './campus.osm.generated';
 import { T } from './terrain';
-import type { AreaMap } from './types';
+import type { AreaMap, FootballField } from './types';
 
 /**
  * NSUT DWARKA — CAMPUS BLUEPRINT (from OpenStreetMap)
@@ -513,14 +513,7 @@ function place(b: AreaBuilder) {
 
   // --- Sports: football pitch with goals, basketball hoops
   for (const p of O.pitches) {
-    if (p.sport === 'soccer') {
-      LANDMARKS.field = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
-      if (p.w >= p.h) {
-        const gy = Math.round(p.y + p.h / 2 - 3);
-        b.prop('goal', p.x, gy);
-        b.prop('goal', p.x + p.w - 1, gy);
-      }
-    }
+    if (p.sport === 'soccer') LANDMARKS.field = { x: TRACK.cx, y: TRACK.cy };
     if (p.sport === 'basketball') near('hoop', p.x + p.w / 2, p.y - 1, {}, 2);
   }
 
@@ -639,19 +632,14 @@ export function buildCampus(): AreaMap {
   const b = new AreaBuilder('campus', CAMPUS_W, CAMPUS_H, T.Grass);
   b.terrain.set(TERRAIN);
   place(b);
-  const soccer = O.pitches.find((p) => p.sport === 'soccer')!;
-  const horizontal = soccer.w >= soccer.h;
-  const field = {
-    x: soccer.x * TILE,
-    y: soccer.y * TILE,
-    w: soccer.w * TILE,
-    h: soccer.h * TILE,
-    goals: horizontal
-      ? [
-          { x: soccer.x * TILE - 4, y: (soccer.y + soccer.h / 2 - 3) * TILE, w: 14, h: 6 * TILE },
-          { x: (soccer.x + soccer.w) * TILE - 10, y: (soccer.y + soccer.h / 2 - 3) * TILE, w: 14, h: 6 * TILE },
-        ]
-      : [],
+  const field: FootballField = {
+    x: TRACK.cx * TILE,
+    y: TRACK.cy * TILE,
+    axisX: TRACK.u.x,
+    axisY: TRACK.u.y,
+    halfLength: (TRACK.A - 1.5) * TILE,
+    halfWidth: (TRACK.B - 1.5) * TILE,
+    goalHalfWidth: 2.5 * TILE,
   };
   const gate = LANDMARKS.mainGate ?? { x: 24, y: 218 };
   cached = b.finalize({ name: 'NSUT Campus', spawn: { x: gate.x * TILE + 8, y: gate.y * TILE + 12 }, indoor: false, field });

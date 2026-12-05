@@ -91,7 +91,6 @@ export const PROPS: Record<string, PropDef> = {
   statue: { w: 2, h: 2, solid: true, interact: 'read', name: 'Statue' },
   fountain: { w: 4, h: 4, solid: true, name: 'Fountain' },
   flag: { w: 1, h: 1, solid: true },
-  goal: { w: 1, h: 6, solid: false },
   hoop: { w: 1, h: 1, solid: true },
   speaker: { w: 1, h: 1, solid: true },
   gatepillar: { w: 2, h: 2, solid: true },

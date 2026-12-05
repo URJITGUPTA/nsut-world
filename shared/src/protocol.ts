@@ -1,5 +1,5 @@
 import type { AvatarConfig } from './avatar';
-import type { Emote, ItemIcon } from './content';
+import type { CAMPUS_EVENTS, Emote, ItemIcon } from './content';
 import type { Dir } from './maps/types';
 import type { WorldState } from './world';
 import type { VehicleKind } from './vehicles';
@@ -62,6 +62,7 @@ export interface Snapshot {
   players: PlayerState[];
   vehicles: VehicleState[];
   ball: BallState | null;
+  score?: [number, number];
 }
 
 /** World pixels on the campus map. Interiors are anchored at their campus entrance. */
@@ -84,7 +85,7 @@ export interface CampusPlayer extends CampusLocation {
 }
 
 export interface CampusEvent {
-  id: string;
+  id: (typeof CAMPUS_EVENTS)[number]['id'];
   title: string;
   where: string;
   x: number;

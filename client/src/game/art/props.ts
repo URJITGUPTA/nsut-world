@@ -437,21 +437,6 @@ const ART: Record<string, () => PropArt> = {
       ellipse(g, 15, 11, 2, 2, '#000080');
       ellipse(g, 15, 11, 1, 1, '#ffffff');
     }),
-  goal: () =>
-    make(
-      'goal',
-      14,
-      96,
-      (g) => {
-        rect(g, 0, 0, 14, 96, 'rgba(255,255,255,0.18)');
-        for (let y = 0; y < 96; y += 4) rect(g, 0, y, 14, 1, 'rgba(255,255,255,0.45)');
-        for (let x = 0; x < 14; x += 4) rect(g, x, 0, 1, 96, 'rgba(255,255,255,0.45)');
-        rect(g, 0, 0, 14, 2, P.white);
-        rect(g, 0, 94, 14, 2, P.white);
-        rect(g, 6, 0, 2, 96, P.white);
-      },
-      { noOutline: true, layer: 'ground' },
-    ),
   hoop: () =>
     make('hoop', 18, 40, (g) => {
       rect(g, 8, 12, 2, 28, P.steelDark);

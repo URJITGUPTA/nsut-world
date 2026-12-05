@@ -74,6 +74,17 @@ export interface MapObject {
   source?: 'osm' | 'osm-point' | 'manual' | 'placeholder';
 }
 
+/** Football pitch in world pixels. The long axis is a unit vector. */
+export interface FootballField {
+  x: number;
+  y: number;
+  axisX: number;
+  axisY: number;
+  halfLength: number;
+  halfWidth: number;
+  goalHalfWidth: number;
+}
+
 export interface AreaMap {
   id: string;
   name: string;
@@ -89,8 +100,7 @@ export interface AreaMap {
   indoor: boolean;
   /** For interiors: where the exit leads. */
   exit?: { area: string; x: number; y: number; dir?: Dir };
-  /** Football field bounds in px (campus only). */
-  field?: { x: number; y: number; w: number; h: number; goals: { x: number; y: number; w: number; h: number }[] };
+  field?: FootballField;
   /** Spots where shared vehicles spawn (px; feet/rear-axle point). */
   vehicleSpawns: VehicleSpawn[];
 }

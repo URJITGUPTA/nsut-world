@@ -33,6 +33,8 @@ import {
   getArea,
   isBlocked,
   nearestFree,
+  pitchLocal,
+  pitchPoint,
   type AreaMap,
   type AvatarConfig,
   type BallState,
@@ -56,6 +58,7 @@ import {
   type WorldState,
 } from '@nsut/shared';
 import { NoticeStore } from './notices';
+import { CampusEventDirector } from './eventScenes';
 import { NpcDirector, npcLimits } from './npcs';
 import { AnimalDirector } from './animals';
 import { Kalki } from './kalki';
@@ -115,6 +118,7 @@ export class Instance {
   lastKicker: string | null = null;
   world: WorldState;
   event: CampusEvent | null = null;
+  private eventDirector: CampusEventDirector;
   private nextWeatherAt = 0;
   private nextEventAt = Date.now() + 45_000;
   private campus: AreaMap;
@@ -133,9 +137,10 @@ export class Instance {
       this.vehicles.push({ id: `v${i}`, kind: s.kind, style: s.style, x: s.x, y: s.y, dir: s.dir, rider: null, passengers: Array(PASSENGER_CAPACITY[s.kind]).fill(null), home: { x: s.x, y: s.y, dir: s.dir }, lastUsed: 0 }),
     );
     const f = this.campus.field!;
-    this.ball = { x: f.x + f.w / 2, y: f.y + f.h / 2, vx: 0, vy: 0 };
+    this.ball = { x: f.x, y: f.y, vx: 0, vy: 0 };
     this.npcs = new NpcDirector(this);
     this.npcs.spawn();
+    this.eventDirector = new CampusEventDirector(this, this.campus);
     this.animals = new AnimalDirector(this);
     this.animals.spawn();
     this.kalki = new Kalki(this);
@@ -576,12 +581,21 @@ export class Instance {
     }
   }
 
-  kick(p: ServerPlayer) {
+  kick(p: ServerPlayer, aim?: { x: number; y: number }) {
     if (p.area !== 'campus') return;
     const dx = this.ball.x - p.x,
       dy = this.ball.y - (p.y - 3);
     const d = Math.hypot(dx, dy);
     if (d > 26) return;
+    if (aim) {
+      const ax = aim.x - this.ball.x, ay = aim.y - this.ball.y;
+      const length = Math.hypot(ax, ay);
+      if (!length) return;
+      this.ball.vx = ax / length * 300;
+      this.ball.vy = ay / length * 300;
+      this.lastKicker = p.name;
+      return;
+    }
     const dirV = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[p.dir];
     const nx = d > 0.01 ? dx / d : dirV[0],
       ny = d > 0.01 ? dy / d : dirV[1];
@@ -597,29 +611,38 @@ export class Instance {
       b.vx = b.vy = 0;
       return;
     }
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
+    const before = pitchLocal(f, b.x, b.y);
     const decay = Math.pow(0.35, dt);
-    b.vx *= decay;
-    b.vy *= decay;
-    // Goals
-    for (let side = 0; side < f.goals.length; side++) {
-      const g = f.goals[side];
-      if (b.x >= g.x && b.x <= g.x + g.w && b.y >= g.y && b.y <= g.y + g.h) {
+    const next = pitchLocal(f, b.x + b.vx * dt, b.y + b.vy * dt);
+    let alongSpeed = (b.vx * f.axisX + b.vy * f.axisY) * decay;
+    let acrossSpeed = (b.vy * f.axisX - b.vx * f.axisY) * decay;
+    const end = next.along < 0 ? -1 : 1;
+    const line = end * f.halfLength;
+    if (end * next.along >= f.halfLength && end * before.along < f.halfLength) {
+      const t = (line - before.along) / (next.along - before.along);
+      const acrossLine = before.across + (next.across - before.across) * t;
+      if (Math.abs(acrossLine) <= f.goalHalfWidth - 3) {
+        const side = end === 1 ? 1 : 0;
         this.score[side === 0 ? 1 : 0]++;
         this.io.to(this.room('campus')).emit('goal', { scorer: this.lastKicker, side, score: this.score });
         this.systemChat('campus', `GOAL! ${this.lastKicker ?? 'Someone'} scores. ${this.score[0]} – ${this.score[1]}`);
-        b.x = f.x + f.w / 2;
-        b.y = f.y + f.h / 2;
-        b.vx = b.vy = 0;
+        Object.assign(b, { x: f.x, y: f.y, vx: 0, vy: 0 });
         return;
       }
     }
-    const r = 4;
-    if (b.x < f.x + r) (b.x = f.x + r), (b.vx = Math.abs(b.vx) * 0.6);
-    if (b.x > f.x + f.w - r) (b.x = f.x + f.w - r), (b.vx = -Math.abs(b.vx) * 0.6);
-    if (b.y < f.y + r) (b.y = f.y + r), (b.vy = Math.abs(b.vy) * 0.6);
-    if (b.y > f.y + f.h - r) (b.y = f.y + f.h - r), (b.vy = -Math.abs(b.vy) * 0.6);
+    if (Math.abs(next.along) >= f.halfLength) {
+      next.along = end * (f.halfLength - 2);
+      alongSpeed = -end * Math.abs(alongSpeed) * 0.6;
+    }
+    if (Math.abs(next.across) >= f.halfWidth - 4) {
+      const side = Math.sign(next.across);
+      next.across = side * (f.halfWidth - 4);
+      acrossSpeed = -side * Math.abs(acrossSpeed) * 0.6;
+    }
+    Object.assign(b, pitchPoint(f, next.along, next.across), {
+      vx: alongSpeed * f.axisX - acrossSpeed * f.axisY,
+      vy: alongSpeed * f.axisY + acrossSpeed * f.axisX,
+    });
   }
 
   // ---------------------------------------------------------------- social
@@ -705,11 +728,27 @@ export class Instance {
   private rollEvent() {
     const options = CAMPUS_EVENTS.filter((e) => LANDMARKS[e.anchor]);
     if (!options.length) return;
-    const def = pick(options);
+    this.startEvent(pick(options));
+  }
+
+  private startEvent(def: (typeof CAMPUS_EVENTS)[number]) {
+    this.endEvent();
     const at = LANDMARKS[def.anchor];
     this.event = { id: def.id, title: def.title, where: def.where, x: Math.round(at.x), y: Math.round(at.y), endsAt: Date.now() + 3 * 60_000 };
+    const cast = this.eventDirector.start(this.event);
+    if (cast.length) this.io.to(this.room(cast[0].area)).emit('roster', { add: cast.map((p) => this.info(p)) });
     this.io.to(this.allRooms()).emit('event', this.event);
     this.systemChat(null, `Campus event: ${def.title} at ${def.where}! (marked on your mini-map)`);
+  }
+
+  private endEvent() {
+    if (!this.event) return;
+    const cast = this.eventDirector.stop();
+    for (const actor of cast) this.players.delete(actor.id);
+    if (cast.length) this.io.to(this.room(cast[0].area)).emit('roster', { remove: cast.map((p) => p.id) });
+    this.event = null;
+    this.io.to(this.allRooms()).emit('event', null);
+    this.nextEventAt = Date.now() + 60_000 + Math.random() * 60_000;
   }
 
   // ---------------------------------------------------------------- tick
@@ -754,9 +793,13 @@ export class Instance {
     const now = Date.now();
     const dt = Math.min(250, now - this.lastTick);
     this.lastTick = now;
+    if (this.event && now >= this.event.endsAt) this.endEvent();
+    if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
+
     // NPCs only think while real people are around to see them.
     if (this.activeCount > 0) {
       this.npcs.tick(dt, now);
+      this.eventDirector.tick(dt, now);
       this.animals.tick(dt, now);
       this.kalki.tick(dt, now);
     }
@@ -771,13 +814,6 @@ export class Instance {
       const w = this.rollWeather();
       if (w !== this.world.weather) this.setWorld(undefined, w);
     }
-    if (this.event && now > this.event.endsAt) {
-      this.event = null;
-      this.io.to(this.allRooms()).emit('event', null);
-      this.nextEventAt = now + 60_000 + Math.random() * 60_000;
-    }
-    if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
-
     this.updateVoicePeers();
 
     if (now >= this.nextMapUpdate) {
@@ -799,6 +835,7 @@ export class Instance {
         players,
         vehicles: area === 'campus' ? this.vehicles.map((v) => ({ id: v.id, kind: v.kind, style: v.style, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, rider: v.rider, dir: v.dir, passengers: v.passengers, moving: this.isVehicleMoving(v) })) : [],
         ball: area === 'campus' ? this.ball : null,
+        score: area === 'campus' ? this.score : undefined,
       });
     }
   }

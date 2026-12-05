@@ -220,12 +220,15 @@ export class NpcDirector {
     if (elapsed >= 15_000) couple.start = 0;
   }
 
+  get footballPlayer() {
+    return this.footballer?.player;
+  }
+
   private tickFootball(dt: number, now: number) {
     const npc = this.footballer;
-    if (!npc) return;
+    if (!npc || this.inst.event?.id === 'football') return;
     const p = npc.player;
     const { ball } = this.inst;
-    const field = this.campus.field!;
     const distance = Math.hypot(ball.x - p.x, ball.y - (p.y - 3));
     this.face(p, ball.x, ball.y);
     p.moving = p.running = false;
@@ -237,9 +240,7 @@ export class NpcDirector {
       return;
     }
     if (distance <= 13) return;
-    const targetX = Math.max(field.x + 8, Math.min(field.x + field.w - 8, ball.x));
-    const targetY = Math.max(field.y + 8, Math.min(field.y + field.h - 8, ball.y + 3));
-    const dx = targetX - p.x, dy = targetY - p.y;
+    const dx = ball.x - p.x, dy = ball.y + 3 - p.y;
     const length = Math.hypot(dx, dy);
     if (!length) return;
     const step = Math.min(length, 110 * dt / 1000);
