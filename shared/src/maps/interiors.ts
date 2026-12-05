@@ -43,8 +43,8 @@ const APJ_ROOMS = [
 function apjTheatre(rows: number, desks: boolean): RoomDef {
   return {
     w: 30,
-    h: rows * 3 + 9,
-    floor: desks ? T.FloorWood : T.FloorCarpet,
+    h: rows * 3 + 10,
+    floor: desks ? T.FloorWood : T.ApjFloor,
     layout: (b, w, h) => {
       b.fill(T.FloorWood, 2, 3, w - 4, 4);
       b.fill(T.FloorTile, 1, 7, 2, h - 8);

@@ -12,7 +12,7 @@ import { hash2, makeCanvas, rect, rng, shade, speckle, type Ctx } from './canvas
 const ROWS = [
   T.Void, T.Grass, T.GrassDark, T.Road, T.RoadDashH, T.RoadDashV, T.Path, T.Plaza, T.Water, T.Track, T.Court,
   T.Field, -1 /* field dark stripe */, T.Hedge, T.Flowers, T.Parking, T.Wall, T.FloorWood, T.FloorTile, T.FloorCarpet,
-  T.WallInt, T.Dirt, T.Zebra, T.Stage, T.Steps, T.CourtClay, T.ExitMat,
+  T.WallInt, T.Dirt, T.Zebra, T.Stage, T.Steps, T.CourtClay, T.ExitMat, T.ApjFloor,
 ] as number[];
 const FIELD_DARK_ROW = ROWS.indexOf(-1);
 const rowOf = (t: number) => Math.max(0, ROWS.indexOf(t));
@@ -363,6 +363,11 @@ function drawTile(g: Ctx, terrainRow: number, col: number) {
       return stage(g, col);
     case T.Steps:
       return steps(g);
+    case T.ApjFloor:
+      rect(g, 0, 0, 16, 16, '#727079');
+      speckle(g, 0, 0, 16, 16, '#65636c', 0.07, rng(seed));
+      rect(g, 0, 15, 16, 1, '#625f69');
+      return;
     case T.ExitMat:
       return exitMat(g);
   }
@@ -387,7 +392,7 @@ export function buildTileset() {
   return c;
 }
 
-const ORGANIC = new Set<number>([T.Grass, T.GrassDark, T.Flowers, T.FloorWood, T.FloorTile, T.FloorCarpet, T.Dirt, T.Steps, T.ExitMat, T.Void]);
+const ORGANIC = new Set<number>([T.Grass, T.GrassDark, T.Flowers, T.FloorWood, T.FloorTile, T.FloorCarpet, T.Dirt, T.Steps, T.ExitMat, T.ApjFloor, T.Void]);
 
 /** Resolve the tileset index for a map cell. */
 export function tileIndexAt(map: AreaMap, x: number, y: number) {

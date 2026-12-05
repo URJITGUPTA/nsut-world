@@ -30,6 +30,7 @@ export const T = {
   Steps: 23,
   CourtClay: 24,
   ExitMat: 25,
+  ApjFloor: 26,
 } as const;
 
 export type TerrainId = (typeof T)[keyof typeof T];
