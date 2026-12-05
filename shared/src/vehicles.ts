@@ -1,6 +1,6 @@
 import { FEET_H, FEET_W, TILE } from './constants';
 import { isBlocked } from './collision';
-import { T } from './maps/terrain';
+import { roadPixelAt, roadShoulders, roadTileAt } from './roads';
 import type { AreaMap, Dir } from './maps/types';
 
 export type VehicleKind = 'cycle' | 'scooter' | 'car';
@@ -38,19 +38,40 @@ export function vehicleBox(kind: VehicleKind, dir: Dir) {
   return dir === 'left' || dir === 'right' ? { w: 36, h: 12 } : { w: 16, h: 26 };
 }
 
-const ROAD = new Set<number>([T.Road, T.RoadDashH, T.RoadDashV, T.Zebra, T.Parking]);
-
 /** True when every tile under the box is drivable road. */
 export function onRoad(map: AreaMap, x: number, y: number, w: number, h: number) {
   const x0 = Math.floor((x - w / 2) / TILE),
     x1 = Math.floor((x + w / 2 - 0.01) / TILE);
   const y0 = Math.floor((y - h) / TILE),
     y1 = Math.floor((y - 0.01) / TILE);
-  for (let ty = y0; ty <= y1; ty++)
+  for (let ty = y0; ty <= y1; ty++) {
     for (let tx = x0; tx <= x1; tx++) {
       if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return false;
-      if (!ROAD.has(map.terrain[ty * map.width + tx])) return false;
+      if (roadTileAt(map, tx, ty)) continue;
+      const mask = roadShoulders(map);
+      const bits = mask[ty * map.width + tx];
+      if (!bits) return false;
+      const left = Math.max(x - w / 2, tx * TILE);
+      const right = Math.min(x + w / 2 - 0.01, (tx + 1) * TILE - 0.01);
+      const top = Math.max(y - h, ty * TILE);
+      const bottom = Math.min(y - 0.01, (ty + 1) * TILE - 0.01);
+      if ((bits & (bits - 1)) === 0) {
+        // A single arc is monotonic. Its furthest corner decides whether the box fits.
+        const farX = bits === 1 || bits === 4 ? right : left;
+        const farY = bits === 1 || bits === 2 ? bottom : top;
+        if (!roadPixelAt(map, farX, farY, mask)) return false;
+        continue;
+      }
+      // Where several arcs overlap, check the union at pixel resolution.
+      const rows = Math.max(1, Math.ceil(bottom - top));
+      const cols = Math.max(1, Math.ceil(right - left));
+      for (let row = 0; row <= rows; row++) {
+        for (let col = 0; col <= cols; col++) {
+          if (!roadPixelAt(map, left + (right - left) * col / cols, top + (bottom - top) * row / rows, mask)) return false;
+        }
+      }
     }
+  }
   return true;
 }
 
@@ -98,7 +119,32 @@ export function moveBody(map: AreaMap, vehicles: VehicleLike[], kind: VehicleKin
   if (bodyBlocked(map, vehicles, kind, d, nx, y, selfVehicle)) nx = x;
   let ny = y + dy;
   if (bodyBlocked(map, vehicles, kind, d, nx, ny, selfVehicle)) ny = y;
+  if ((kind === 'car' || kind === 'scooter') && dx && dy && (nx === x || ny === y)) {
+    const altY = bodyBlocked(map, vehicles, kind, d, x, y + dy, selfVehicle) ? y : y + dy;
+    const altX = bodyBlocked(map, vehicles, kind, d, x + dx, altY, selfVehicle) ? x : x + dx;
+    if ((altX - x) ** 2 + (altY - y) ** 2 > (nx - x) ** 2 + (ny - y) ** 2) {
+      nx = altX;
+      ny = altY;
+    }
+  }
+  if (d !== dir && !bodyBlocked(map, vehicles, kind, dir, nx, ny, selfVehicle)) d = dir;
   return { x: nx, y: ny, dir: d };
+}
+
+/** Keep acceleration and coasting, but shed sideways momentum when the driver steers. */
+export function steerVelocity(velocity: { x: number; y: number }, tx: number, ty: number, accel: number, dt: number) {
+  const target = Math.hypot(tx, ty);
+  const braking = target === 0 || tx * velocity.x + ty * velocity.y < 0;
+  const blend = 1 - Math.exp(-accel * (braking ? 1.8 : 1) * dt / 1000);
+  let x = velocity.x + (tx - velocity.x) * blend;
+  let y = velocity.y + (ty - velocity.y) * blend;
+  if (target) {
+    const ux = tx / target, uy = ty / target;
+    const sideways = (y * ux - x * uy) * (1 - Math.exp(-9 * dt / 1000));
+    x += sideways * uy;
+    y -= sideways * ux;
+  }
+  return !target && Math.hypot(x, y) < 4 ? { x: 0, y: 0 } : { x, y };
 }
 
 /** Where a driver steps out: beside the vehicle, on a free walkable spot. */
