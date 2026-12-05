@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { TILE, distToObject, type AreaMap, type CampusLocation, type MapObject } from '@nsut/shared';
+import { TILE, LANDMARKS, distToObject, type AreaMap, type CampusLocation, type MapObject } from '@nsut/shared';
 import { TERRAIN_COLORS } from '../game/art/palette';
 import type { NetClient } from '../net/NetClient';
 import { store, toast, useStore } from '../state/store';
@@ -189,6 +189,16 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
           g.fillStyle = Math.sin(t) > 0 ? '#e0a82e' : '#7a1f2e';
           g.fillRect(s.event.x * scale - ox - 3, s.event.y * scale - oy - 3, 7, 7);
         }
+        if (s.showtime && s.showtime.stage !== 'complete') {
+          const expires = s.showtime.endsAt && s.showtime.endsAt <= Date.now();
+          const marker = expires ? LANDMARKS.miniaud : s.showtime.marker;
+          const x = marker.x * scale - ox;
+          const y = marker.y * scale - oy;
+          g.fillStyle = '#2a2230';
+          g.fillRect(x - 4, y - 4, 9, 9);
+          g.fillStyle = '#c79eff';
+          g.fillRect(x - 2, y - 2, 5, 5);
+        }
         g.fillStyle = '#2a2230';
         g.fillRect((self.x / TILE) * scale - ox - 3, (self.y / TILE) * scale - oy - 3, 6, 6);
         g.fillStyle = '#f2c14e';
@@ -251,7 +261,7 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
                   setSelected(nearest?.id ?? null);
                 }}
               />
-              <p className="mt-1 text-xs text-cream-200">Gold · You &nbsp; Blue · Players &nbsp; Pink · Meet-here flags</p>
+              <p className="mt-1 text-xs text-cream-200">Gold · You &nbsp; Blue · Players &nbsp; Pink · Meet-here flags &nbsp; Purple · Mission</p>
               <p className="text-xs text-cream-200/70">Map data © OpenStreetMap contributors (ODbL)</p>
             </div>
             <div className="campus-map-players">

@@ -111,7 +111,10 @@ export interface JoinRequest {
   campus?: string;
 }
 
+import type { NpcDialogue, ShowtimeStatus } from './showtime';
+
 export interface JoinResponse {
+  showtime?: ShowtimeStatus;
   ok: boolean;
   error?: string;
   selfId?: string;
@@ -162,6 +165,8 @@ export interface TempleDonation {
 }
 
 export interface InteractResponse {
+  dialogue?: NpcDialogue;
+  showtime?: ShowtimeStatus;
   donation?: TempleDonation;
   ok: boolean;
   error?: string;

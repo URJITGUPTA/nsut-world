@@ -183,6 +183,7 @@ io.on('connection', (socket) => {
       roster: inst.rosterFor(p.area).filter((r) => r.id !== p.id),
       notices: notices.all(),
       event: inst.event,
+      showtime: inst.showtime.status(p),
       online: inst.activeCount,
     });
   });

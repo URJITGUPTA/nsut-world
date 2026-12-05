@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, TILE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, formatHour, hourAt, periodOf, type Emote, type TempleDonation } from '@nsut/shared';
+import { EMOTES, MENUS, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, formatHour, hourAt, periodOf, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -168,6 +168,7 @@ function TopRight() {
         </div>
       )}
       <EventCard />
+      <MissionButton />
     </div>
   );
 }
@@ -390,10 +391,73 @@ function DonationPanel({ objectId, donation, net }: { objectId: string; donation
   );
 }
 
+function MissionButton() {
+  const mission = useStore((s) => s.showtime);
+  if (!mission) return null;
+  return (
+    <button className="px-panel-dark min-h-11 px-3 text-sm" onClick={() => store.set({ panel: { kind: 'mission' } })}>
+      {mission.stage === 'available' ? 'Missions' : SHOWTIME_TITLE}
+    </button>
+  );
+}
+
+function MissionPanel() {
+  const mission = useStore((s) => s.showtime);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const remaining = Math.max(0, Math.ceil(((mission?.endsAt ?? now) - now) / 1000));
+  const timed = mission?.stage === 'fountain' || mission?.stage === 'canteen' || mission?.stage === 'return';
+  return (
+    <Modal title={SHOWTIME_TITLE} onClose={() => store.set({ panel: null })}>
+      <p className="text-base">{timed && !remaining ? 'Time is up. Talk to Meher inside the Mini Auditorium to try again.' : mission?.objective}</p>
+      {timed && remaining > 0 && <p className="mt-2 font-display text-sm text-maroon-700">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')} left</p>}
+      {mission?.stage === 'complete' && <p className="mt-2 font-display text-sm text-maroon-700">Mission complete</p>}
+      {mission?.stage !== 'complete' && (
+        <button className="px-btn alt mt-4 text-xs" onClick={() => store.set({ panel: null, bigMap: true })}>Show on map</button>
+      )}
+    </Modal>
+  );
+}
+
+function DialoguePanel({ objectId, dialogue, net }: { objectId: string; dialogue: NpcDialogue; net: NetClient | null }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const choice = dialogue.choice;
+  function respond() {
+    if (!choice || !net || pending) return;
+    setPending(true);
+    const selfId = store.get().selfId;
+    net.socket.timeout(5000).emit('interact', { objectId, action: choice.action }, (err, res) => {
+      if (res?.showtime && store.get().selfId === selfId) store.set({ showtime: res.showtime });
+      const active = store.get().panel;
+      if (active?.kind !== 'dialogue' || active.dialogue !== dialogue) return;
+      setPending(false);
+      if (err || !res?.ok || !res.dialogue) {
+        setError(res?.error ?? 'Could not send your reply.');
+        return;
+      }
+      setError('');
+      store.set({ showtime: res.showtime ?? null, panel: { kind: 'dialogue', objectId, dialogue: res.dialogue } });
+    });
+  }
+  return (
+    <Modal title={dialogue.name} onClose={() => store.set({ panel: null })}>
+      <p className="text-base">{dialogue.text}</p>
+      {choice && <button className="px-btn gold mt-4 text-xs" disabled={pending || !net} onClick={respond}>{choice.label}</button>}
+      {error && <p role="status" className="mt-3 text-maroon-700">{error}</p>}
+    </Modal>
+  );
+}
+
 function Panels({ net }: { net: NetClient | null }) {
   const panel = useStore((s) => s.panel);
   if (!panel) return null;
   if (panel.kind === 'menu') return <MenuPanel objectId={panel.objectId} menuId={panel.menuId} />;
+  if (panel.kind === 'mission') return <MissionPanel />;
+  if (panel.kind === 'dialogue') return <DialoguePanel key={panel.objectId} {...panel} net={net} />;
   if (panel.kind === 'notice') return <NoticePanel />;
   if (panel.kind === 'donation') return <DonationPanel objectId={panel.objectId} donation={panel.donation} net={net} />;
   return (

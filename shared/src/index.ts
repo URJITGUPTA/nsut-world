@@ -2,6 +2,7 @@ export * from './constants';
 export * from './avatar';
 export * from './content';
 export * from './football';
+export * from './showtime';
 export * from './world';
 export * from './protocol';
 export * from './collision';

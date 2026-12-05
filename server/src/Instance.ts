@@ -58,6 +58,7 @@ import {
   type WorldState,
 } from '@nsut/shared';
 import { NoticeStore } from './notices';
+import { Showtime } from './showtime';
 import { CampusEventDirector } from './eventScenes';
 import { NpcDirector, npcLimits } from './npcs';
 import { AnimalDirector } from './animals';
@@ -140,6 +141,7 @@ export class Instance {
     this.ball = { x: f.x, y: f.y, vx: 0, vy: 0 };
     this.npcs = new NpcDirector(this);
     this.npcs.spawn();
+    this.showtime = new Showtime(this);
     this.eventDirector = new CampusEventDirector(this, this.campus);
     this.animals = new AnimalDirector(this);
     this.animals.spawn();
@@ -147,6 +149,7 @@ export class Instance {
     this.kalki.spawn();
   }
 
+  readonly showtime: Showtime;
   readonly npcs: NpcDirector;
   readonly animals: AnimalDirector;
   readonly kalki: Kalki;
@@ -434,8 +437,14 @@ export class Instance {
       return { ok: true };
     }
 
-    const animal = this.players.get(req.objectId);
-    if (animal?.species && animal.area === p.area) return this.animals.interact(p, animal);
+    const npc = this.players.get(req.objectId);
+    if (npc?.npc && npc.area === p.area) {
+      if (npc.species) return this.animals.interact(p, npc);
+      if (p.vehicle || p.seat || Math.hypot(npc.x - p.x, npc.y - p.y) > INTERACT_RANGE + 9) {
+        return { ok: false, error: 'Move closer to talk.' };
+      }
+      return { ok: true, dialogue: this.showtime.talk(p, npc, req.action) ?? this.npcs.dialogue(npc), showtime: this.showtime.status(p) };
+    }
 
     const obj = findObject(map, req.objectId);
     if (!obj) return { ok: false, error: 'Nothing there.' };
@@ -692,8 +701,9 @@ export class Instance {
     else for (const p of this.players.values()) if (p.socketId) this.io.to(p.socketId).emit('chat', msg);
   }
 
-  emote(p: ServerPlayer, e: Emote) {
-    this.io.to(this.room(p.area)).emit('emote', { id: p.id, emote: e });
+  emote(p: ServerPlayer, e: Emote, recipient?: ServerPlayer) {
+    const room = recipient ? recipient.socketId : this.room(p.area);
+    if (room) this.io.to(room).emit('emote', { id: p.id, emote: e });
   }
 
   // ---------------------------------------------------------------- environment

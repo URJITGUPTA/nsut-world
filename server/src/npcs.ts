@@ -464,6 +464,17 @@ export class NpcDirector {
     }
   }
 
+  dialogue(npc: ServerPlayer) {
+    const keeper = this.shopkeepers.find(({ player }) => player === npc);
+    if (keeper) return { name: npc.name, text: keeper.reply };
+    if (npc === this.footballer?.player) {
+      return { name: npc.name, text: 'Up for a kickabout? Come onto the pitch and I’ll give you a turn with the ball.' };
+    }
+    const brain = this.brains.find(({ p }) => p === npc);
+    const lines = brain?.indoorLines ? NPC_INDOOR_LINES[brain.indoorLines] ?? NPC_CHATTER : NPC_CHATTER;
+    return { name: npc.name, text: pick(lines) };
+  }
+
   /** A real player said something: a nearby NPC may answer. */
   onChat(from: ServerPlayer, text: string) {
     const greet = /\b(hi+|hello|hey+|namaste|yo|sup|hola)\b/i.test(text);

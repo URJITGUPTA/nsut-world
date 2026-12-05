@@ -212,7 +212,7 @@ export class WorldScene extends Phaser.Scene {
 
   private onJoined(res: JoinResponse, resumed: boolean) {
     if (res.world) this.setWorld(res.world);
-    store.set({ notices: res.notices ?? [], event: res.event ?? null });
+    store.set({ notices: res.notices ?? [], event: res.event ?? null, showtime: res.showtime ?? null });
     const { profile } = store.get();
     if (res.name && res.name !== profile.name) store.set({ profile: { ...profile, name: res.name } });
     this.loadArea(res.area ?? 'campus', res.x!, res.y!, res.dir ?? 'down', res.roster ?? []);
@@ -466,6 +466,16 @@ export class WorldScene extends Phaser.Scene {
         store.set({ panel: { kind: 'notice' } });
         this.audio.blip();
         return;
+      case 'talk': {
+        const area = this.map?.id;
+        s.timeout(5000).emit('interact', { objectId: t.id }, (err, res) => {
+          if (!this.me?.root.active || this.map?.id !== area || store.get().panel) return;
+          if (err || !res?.ok || !res.dialogue) return toast(res?.error ?? 'Could not start the conversation.');
+          store.set({ showtime: res.showtime ?? null, panel: { kind: 'dialogue', objectId: t.id, dialogue: res.dialogue } });
+          this.audio.blip();
+        });
+        return;
+      }
       case 'donation':
         s.timeout(5000).emit('interact', { objectId: t.id }, (err, res) => {
           if (!this.me?.root.active || this.map?.id !== 'temple' || store.get().panel) return;
@@ -649,6 +659,8 @@ export class WorldScene extends Phaser.Scene {
             passenger,
             vehicles: this.map.id === 'campus' ? this.vehicles : [],
             ball: this.ball,
+            npcs: [...this.remotes.entries()].filter(([, r]) => r.char.npc && !r.char.species && r.char.root.visible)
+              .map(([id, r]) => ({ id, x: r.char.x, y: r.char.y, name: r.char.name })),
             animals: [...this.remotes.entries()].filter(([, r]) => r.char.species && r.char.root.visible).map(([id, r]) => ({ id, x: r.char.x, y: r.char.y, species: r.char.species! })),
           });
     this.interactions.show(target, this.me.x, this.me.y, !isTouchDevice());
