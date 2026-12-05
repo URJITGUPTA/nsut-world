@@ -257,6 +257,14 @@ io.on('connection', (socket) => {
     ack(result);
   });
 
+  socket.on('eat', (ack) => {
+    if (typeof ack !== 'function') return;
+    if (!ctx || ctx.player.socketId !== socket.id || !ctx.player.limits.interact.take()) {
+      return ack({ ok: false, error: 'Try again in a moment.' });
+    }
+    ack(ctx.inst.eat(ctx.player));
+  });
+
   socket.on('stand', () => {
     if (ctx) ctx.inst.standUp(ctx.player);
   });

@@ -36,6 +36,9 @@ export interface PlayerState {
   passengerSeat?: number;
   /** Item currently held/consumed (shown as an icon). */
   held: ItemIcon | null;
+  stamina?: number;
+  foodName?: string;
+  eating?: boolean;
 }
 
 export interface VehicleState {
@@ -215,6 +218,7 @@ export interface VoicePeer {
 }
 
 export interface ServerToClient {
+  ate: (result: { id: string; name: string; restored: number }) => void;
   progress: (snapshot: SavedProgress) => void;
   missions: (journal: MissionJournal, message?: string) => void;
   voicePeers: (peers: VoicePeer[]) => void;
@@ -245,6 +249,7 @@ export interface ClientToServer {
   eventActivity: (endsAt: number, action: string | null, ack: (res: InteractResponse) => void) => void;
   door: (doorId: string, ack: (res: DoorResponse) => void) => void;
   interact: (req: InteractRequest, ack: (res: InteractResponse) => void) => void;
+  eat: (ack: (res: InteractResponse) => void) => void;
   stand: () => void;
   chat: (text: string) => void;
   emote: (e: Emote) => void;

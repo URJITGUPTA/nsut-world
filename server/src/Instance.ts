@@ -23,8 +23,11 @@ import {
   TILE,
   TEMPLE_DONATION_AMOUNTS,
   TEMPLE_OFFERING_BALANCE,
-  WALK_SPEED,
-  RUN_SPEED,
+  MAX_STAMINA,
+  EAT_DURATION_MS,
+  footSpeed,
+  staminaCost,
+  foodRecovery,
   WEATHERS,
   distToObject,
   doorRect,
@@ -50,6 +53,7 @@ import {
   type InteractRequest,
   type InteractResponse,
   type ItemIcon,
+  type MenuItem,
   type PlayerInfo,
   type PlayerState,
   type ServerToClient,
@@ -81,6 +85,8 @@ export interface ServerPlayer extends PlayerState {
   /** Remaining movement distance allowance (px). */
   moveBudget: number;
   heldUntil: number;
+  heldFood?: MenuItem;
+  finishEatingAt?: number;
   templeDonated?: number;
   disconnectedAt: number | null;
   userId: string | null;
@@ -299,6 +305,10 @@ export class Instance {
    */
   handleMove(p: ServerPlayer, x: number, y: number, dir: Dir, moving: boolean, running = false) {
     if (p.passengerSeat !== undefined) return;
+    if (p.finishEatingAt) {
+      if (Math.hypot(x - p.x, y - p.y) > 0.2) this.correct(p);
+      return;
+    }
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (!['down', 'up', 'left', 'right'].includes(dir)) return;
     const now = Date.now();
@@ -312,7 +322,9 @@ export class Instance {
     // burst, so network jitter is tolerated but sustained speed hacks are not.
     const dt = Math.min(1000, now - p.lastMoveAt) / 1000;
     const veh = p.vehicle ? this.vehicles.find((v) => v.id === p.vehicle) ?? null : null;
-    const speed = veh ? VEHICLES[veh.kind].speed : running ? RUN_SPEED : WALK_SPEED;
+    const stamina = p.stamina ?? MAX_STAMINA;
+    const sprint = !veh && running && stamina > 0;
+    const speed = veh ? VEHICLES[veh.kind].speed : footSpeed(stamina, sprint);
     p.moveBudget = Math.min(speed * 0.6, p.moveBudget + speed * 1.25 * dt);
     const dist = Math.hypot(x - p.x, y - p.y);
     p.lastMoveAt = now;
@@ -330,7 +342,8 @@ export class Instance {
     p.y = y;
     p.dir = dir;
     p.moving = moving;
-    p.running = running && moving && !veh;
+    p.running = sprint && moving;
+    if (!veh && dist > 0) p.stamina = Math.max(0, stamina - staminaCost(dist, sprint));
     p.lastMoveAt = now;
     if (veh) {
       veh.x = x;
@@ -353,6 +366,7 @@ export class Instance {
   // ---------------------------------------------------------------- doors
 
   useDoor(p: ServerPlayer, doorId: string, socket: Sock) {
+    if (p.finishEatingAt) return { ok: false, error: 'Finish eating first.' };
     const map = getArea(p.area)!;
     const door = findObject(map, doorId);
     if (!door) return { ok: false, error: 'No door here.' };
@@ -468,11 +482,38 @@ export class Instance {
   }
 
   hold(p: ServerPlayer, icon: ItemIcon, ms = 8000) {
+    if (p.finishEatingAt) return;
     p.held = icon;
+    p.heldFood = undefined;
     p.heldUntil = Date.now() + ms;
   }
 
+  eat(p: ServerPlayer): InteractResponse {
+    if (p.finishEatingAt) return { ok: false, error: 'You’re already eating.' };
+    if (!p.heldFood) return { ok: false, error: 'Pick up food from a stall or the mess first.' };
+    if (p.vehicle) return { ok: false, error: 'Get out of the vehicle to eat.' };
+    p.finishEatingAt = Date.now() + EAT_DURATION_MS;
+    p.moving = p.running = false;
+    return { ok: true, x: p.x, y: p.y };
+  }
+
+  private finishEating(p: ServerPlayer, now: number) {
+    if (!p.finishEatingAt || now < p.finishEatingAt) return;
+    p.finishEatingAt = undefined;
+    const food = p.heldFood;
+    if (!food) return;
+    p.heldFood = undefined;
+    p.held = null;
+    const previous = p.stamina ?? MAX_STAMINA;
+    p.stamina = Math.min(MAX_STAMINA, previous + foodRecovery(food.id));
+    p.lastMoveAt = now;
+    this.io.to(this.room(p.area)).emit('ate', {
+      id: p.id, name: food.name, restored: Math.ceil(p.stamina) - Math.ceil(previous),
+    });
+  }
+
   interact(p: ServerPlayer, req: InteractRequest): InteractResponse {
+    if (p.finishEatingAt) return { ok: false, error: 'Finish eating first.' };
     const map = getArea(p.area)!;
 
     // Shared vehicles live outside the static map.
@@ -547,9 +588,11 @@ export class Instance {
         if (!req.action) return { ok: true };
         const item = findMenuItem(menuId, req.action);
         if (!item) return { ok: false, error: 'Not on the menu.' };
-        this.hold(p, item.icon);
-        this.action(p, `${item.verb === 'eat' ? 'grabs' : 'orders'} ${item.name}`);
-        return { ok: true, message: `You got ${item.name}${item.price ? ` for ₹${item.price}` : ''}. Enjoy!` };
+        const food = item.verb === 'eat';
+        this.hold(p, item.icon, food ? Infinity : undefined);
+        if (food) p.heldFood = item;
+        this.action(p, `${food ? 'grabs' : 'orders'} ${item.name}`);
+        return { ok: true, message: `You got ${item.name}${item.price ? ` for ₹${item.price}` : ''}. ${food ? 'Eat it to restore stamina.' : 'Enjoy!'}` };
       }
       case 'cooler':
         this.hold(p, 'water', 5000);
@@ -912,7 +955,10 @@ export class Instance {
       this.kalki.tick(dt, now);
     }
     // Expire held items
-    for (const p of this.players.values()) if (p.held && now > p.heldUntil) p.held = null;
+    for (const p of this.players.values()) {
+      this.finishEating(p, now);
+      if (p.held && now > p.heldUntil) p.held = null;
+    }
     // Drop ghost sessions after the grace window
     for (const p of [...this.players.values()]) if (p.disconnectedAt && now - p.disconnectedAt > RECONNECT_GRACE_MS) this.removePlayer(p);
     this.returnVehicles(now);
@@ -934,7 +980,9 @@ export class Instance {
     for (const p of this.players.values()) {
       if (p.disconnectedAt) continue;
       const list = byArea.get(p.area) ?? [];
-      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held, running: p.running || undefined, pose: p.pose ?? undefined });
+      list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held,
+        stamina: p.npc ? undefined : Math.ceil(p.stamina ?? MAX_STAMINA),
+        foodName: p.heldFood?.name, eating: p.finishEatingAt ? true : undefined, running: p.running || undefined, pose: p.pose ?? undefined });
       byArea.set(p.area, list);
     }
     for (const [area, players] of byArea) {

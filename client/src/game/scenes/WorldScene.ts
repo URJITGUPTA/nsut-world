@@ -5,8 +5,9 @@ import {
   INTERP_DELAY_MS,
   NET_SEND_HZ,
   TILE,
-  WALK_SPEED,
-  RUN_SPEED,
+  MAX_STAMINA,
+  footSpeed,
+  findMenuItem,
   getArea,
   hourAt,
   moveBody,
@@ -41,7 +42,7 @@ interface Remote {
   buf: (PlayerState & { at: number })[];
 }
 
-type KeyMap = Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd' | 'e' | 'h' | 'shift', Phaser.Input.Keyboard.Key>;
+type KeyMap = Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd' | 'e' | 'f' | 'h' | 'shift', Phaser.Input.Keyboard.Key>;
 
 export class WorldScene extends Phaser.Scene {
   private net!: NetClient;
@@ -51,6 +52,7 @@ export class WorldScene extends Phaser.Scene {
   private weather!: WeatherFX;
   private interactions!: Interactions;
   private keys!: KeyMap;
+  private pendingEat = false;
   private emoteKeys: Phaser.Input.Keyboard.Key[] = [];
 
   private view: AreaView | null = null;
@@ -101,7 +103,7 @@ export class WorldScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
     const add = (code: number) => kb.addKey(code, false);
-    this.keys = { up: add(K.UP), down: add(K.DOWN), left: add(K.LEFT), right: add(K.RIGHT), w: add(K.W), a: add(K.A), s: add(K.S), d: add(K.D), e: add(K.E), h: add(K.H), shift: add(K.SHIFT) };
+    this.keys = { up: add(K.UP), down: add(K.DOWN), left: add(K.LEFT), right: add(K.RIGHT), w: add(K.W), a: add(K.A), s: add(K.S), d: add(K.D), e: add(K.E), f: add(K.F), h: add(K.H), shift: add(K.SHIFT) };
     this.emoteKeys = [K.ONE, K.TWO, K.THREE, K.FOUR, K.FIVE, K.SIX, K.SEVEN, K.EIGHT, K.NINE].map(add);
 
     this.scale.on('resize', () => {
@@ -170,6 +172,11 @@ export class WorldScene extends Phaser.Scene {
       if (d <= 12 * TILE && !someoneIsSpeaking) c.say(text);
       if (sound) this.audio.animal(sound, Math.max(0, 1 - d / (16 * TILE)));
     });
+    s.on('ate', ({ id, name, restored }) => {
+      if (id !== store.get().selfId) return;
+      this.audio.pop();
+      toast(restored > 0 ? `Ate ${name}. +${restored} stamina.` : `Ate ${name}. Stamina is full.`);
+    });
     s.on('goal', (g) => {
       store.set({ score: g.score });
       if (g.scorer) toast(`${g.scorer} scored! ${g.score[0]} – ${g.score[1]}`);
@@ -179,14 +186,18 @@ export class WorldScene extends Phaser.Scene {
   private wireBus() {
     this.offs.push(
       bus.on('interact', () => this.tryInteract()),
+      bus.on('eat', () => this.tryEat()),
       bus.on('honk', () => this.tryHonk()),
       bus.on('voiceActivity', (id) => this.remotes.get(id)?.char.speaking()),
       bus.on('emote', (e) => this.net.socket.emit('emote', e)),
       bus.on('chat', (text) => this.sendChat(text)),
       bus.on('order', ({ objectId, itemId }) => {
+        const panel = store.get().panel;
+        const item = panel?.kind === 'menu' ? findMenuItem(panel.menuId, itemId) : undefined;
         this.net.socket.emit('interact', { objectId, action: itemId }, (res) => {
           if (res.ok) {
-            this.audio.slurp();
+            if (item?.verb === 'eat') this.audio.blip();
+            else this.audio.slurp();
             if (res.message) toast(res.message);
           } else if (res.error) toast(res.error);
         });
@@ -266,6 +277,13 @@ export class WorldScene extends Phaser.Scene {
   private reconcileSelf(p: PlayerState) {
     if (!this.me) return;
     this.me.setHeld(p.held);
+    this.me.eating = !!p.eating;
+    const stamina = p.stamina ?? MAX_STAMINA;
+    const foodName = p.foodName ?? null;
+    const { stamina: previous, foodName: previousFood, eating } = store.get();
+    if (stamina !== previous || foodName !== previousFood || eating !== this.me.eating) {
+      store.set({ stamina, foodName, eating: this.me.eating });
+    }
     if (!!p.seat !== this.sitting) {
       if (!p.seat && this.sitting) {
         this.sitting = false;
@@ -436,9 +454,23 @@ export class WorldScene extends Phaser.Scene {
     this.audio.horn(this.vehicleInfo(this.riding)?.kind ?? 'car', 1);
   }
 
+  private tryEat() {
+    const state = store.get();
+    if (!this.me || this.transitioning || this.pendingEat || this.pendingVehicle || this.riding ||
+      !state.foodName || state.eating || state.chatFocused || state.panel || state.escMenu || state.bigMap) return;
+    this.pendingEat = true;
+    this.net.socket.timeout(5000).emit('eat', (err, res) => {
+      this.pendingEat = false;
+      if (!this.me?.root.active) return;
+      if (err || !res?.ok) return toast(res?.error ?? 'Could not eat right now.');
+      if (res.x !== undefined && res.y !== undefined) this.me.setPosition(res.x, res.y);
+      store.set({ eating: true });
+    });
+  }
+
   private tryInteract() {
     const t = this.interactions.current;
-    if (!t || this.transitioning || this.pendingVehicle || !this.me) return;
+    if (!t || this.transitioning || this.pendingVehicle || !this.me || store.get().eating) return;
     const s = this.net.socket;
     switch (t.kind) {
       case 'stand':
@@ -585,18 +617,19 @@ export class WorldScene extends Phaser.Scene {
         sprint = Math.hypot(ix, iy) > 0.92;
       }
       if (Phaser.Input.Keyboard.JustDown(k.e)) this.tryInteract();
+      if (Phaser.Input.Keyboard.JustDown(k.f)) this.tryEat();
       if (Phaser.Input.Keyboard.JustDown(k.h)) this.tryHonk();
       this.emoteKeys.forEach((key, i) => Phaser.Input.Keyboard.JustDown(key) && bus.emit('emote', EMOTES[i]));
     }
 
     // --- movement with collision (diagonals normalised)
     const passenger = this.passengerSeat !== undefined;
-    const len = passenger || this.pendingVehicle ? 0 : Math.hypot(ix, iy);
+    const len = passenger || this.pendingVehicle || st.eating ? 0 : Math.hypot(ix, iy);
     const ride = this.vehicleInfo(this.riding);
     const veh = passenger ? null : ride;
     const def = veh ? VEHICLES[veh.kind] : null;
-    const running = !def && sprint && len > 0.15;
-    const top = def ? def.speed : running ? RUN_SPEED : WALK_SPEED;
+    const running = !def && st.stamina > 0 && sprint && len > 0.15;
+    const top = def ? def.speed : footSpeed(st.stamina, running);
     let nx = 0,
       ny = 0;
     if (len > 0.15) {
@@ -669,7 +702,7 @@ export class WorldScene extends Phaser.Scene {
 
     // --- interactions
     const target =
-      typing || this.transitioning
+      typing || this.transitioning || st.eating
         ? null
         : this.interactions.find(this.map, this.me.x, this.me.y, {
             sitting: this.sitting,
@@ -734,6 +767,7 @@ export class WorldScene extends Phaser.Scene {
     const passenger = src.passengerSeat !== undefined;
     r.char.setState(src.dir, latest.moving && !src.seat && !passenger, !!src.seat || passenger, passenger ? null : ride, src.passengerSeat !== undefined && ride ? { kind: ride.kind, seat: src.passengerSeat } : undefined);
     r.char.setHeld(latest.held);
+    r.char.eating = !!latest.eating;
     r.char.setRunning(!!latest.running && latest.moving);
     if (r.char.species) r.char.setPose(latest.pose ?? null);
     if (!r.char.root.visible) r.char.root.setVisible(true);
@@ -791,7 +825,7 @@ export class WorldScene extends Phaser.Scene {
     this.offs.forEach((f) => f());
     this.offs = [];
     const s = this.net.socket;
-    for (const ev of ['snapshot', 'roster', 'correct', 'chat', 'emote', 'world', 'notices', 'event', 'online', 'goal', 'honk', 'say', 'missions'] as const) s.off(ev);
+    for (const ev of ['snapshot', 'roster', 'correct', 'chat', 'emote', 'world', 'notices', 'event', 'online', 'goal', 'honk', 'say', 'missions', 'ate'] as const) s.off(ev);
     this.audio.engine(null, 0);
     this.net.onJoined = null;
   }

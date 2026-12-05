@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EMOTES, MENUS, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, doorRect, pitchLocal, formatHour, hourAt, periodOf, type CampusMissionId, type DialogueChoice, type MeetFlag, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
+import { EMOTES, MENUS, MAX_STAMINA, LOW_STAMINA, TILE, SHOWTIME_TITLE, TEMPLE_DONATION_AMOUNTS, buildCampus, getArea, doorRect, pitchLocal, formatHour, hourAt, periodOf, type CampusMissionId, type DialogueChoice, type MeetFlag, type Emote, type NpcDialogue, type TempleDonation } from '@nsut/shared';
 import { bus } from '../state/bus';
 import { store, toast, useStore } from '../state/store';
 import { AvatarCanvas } from './AvatarCanvas';
@@ -17,7 +17,35 @@ import { emoteBubble } from '../game/art/fx';
 
 // ------------------------------------------------------------------ top-left: profile + nearby
 
-function ProfileCard() {
+function StaminaMeter({ mobile }: { mobile: boolean }) {
+  const stamina = useStore((s) => s.stamina);
+  const foodName = useStore((s) => s.foodName);
+  const eating = useStore((s) => s.eating);
+  const riding = useStore((s) => !!s.driverVehicle || s.passenger);
+  const blocked = useStore((s) => !!s.panel || s.escMenu || s.bigMap || s.chatFocused);
+  const low = stamina <= LOW_STAMINA;
+  return (
+    <div className="px-panel-dark mt-1 px-2 py-1.5">
+      <div className="flex items-center justify-between gap-2 font-display text-[10px]">
+        <span>Stamina</span><span>{stamina}%</span>
+      </div>
+      <div role="meter" aria-label="Stamina" aria-valuemin={0} aria-valuemax={MAX_STAMINA} aria-valuenow={stamina} className="mt-1 h-2 bg-ink-900">
+        <div className={`h-full ${low ? 'bg-[#f09157]' : 'bg-[#b4d476]'}`} style={{ width: `${stamina}%` }} />
+      </div>
+      {low && <p role="status" className="mt-1 text-[13px] leading-tight text-mustard-400">
+        {stamina === 0 ? 'Out of stamina. You’re walking slowly.' : 'Low stamina.'}{' '}
+        {foodName ? 'Eat your food to recharge.' : 'Grab food at a stall or the mess.'}
+      </p>}
+      {foodName && <button type="button" title={riding ? 'Get out to eat' : undefined}
+        className={`px-btn gold mt-1 w-full px-1 text-[11px] ${mobile ? 'min-h-11' : 'min-h-8'}`}
+        disabled={eating || riding || blocked} onClick={() => bus.emit('eat')}>
+        {eating ? 'Eating…' : riding ? 'Get out to eat' : `Eat ${foodName}${mobile ? '' : ' (F)'}`}
+      </button>}
+    </div>
+  );
+}
+
+function ProfileCard({ mobile }: { mobile: boolean }) {
   const profile = useStore((s) => s.profile);
   const instance = useStore((s) => s.instance);
   const online = useStore((s) => s.online);
@@ -45,6 +73,7 @@ function ProfileCard() {
           </div>
         </div>
       </div>
+      <StaminaMeter mobile={mobile} />
       {open && (
         <div className="px-panel-dark mt-2 p-2">
           <div className="mb-1 font-display text-[9px] uppercase tracking-widest text-cream-200/70">Nearby</div>
@@ -731,7 +760,7 @@ export function HUD({ mobile, net }: { mobile: boolean; net: NetClient | null })
   const campus = useState(() => buildCampus())[0];
   return (
     <div className="pointer-events-none absolute inset-0 font-pixel mobile-hud">
-      <ProfileCard />
+      <ProfileCard mobile={mobile} />
       <TopRight net={net} />
       <Toasts />
       <Banner />

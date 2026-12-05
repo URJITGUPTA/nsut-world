@@ -52,6 +52,7 @@ export class Character {
     return !!this.vehicle;
   }
   held: ItemIcon | null = null;
+  eating = false;
   seatDepthBoost = 0;
   running = false;
   npc = false;
@@ -263,7 +264,12 @@ export class Character {
     this.root.setPosition(Math.round(this.x), Math.round(this.y));
     this.root.setDepth(this.y + (this.passenger ? 10 : this.sitting ? this.seatDepthBoost : 0));
     const handX = this.dir === 'left' ? -8 : 8;
-    if (this.heldImg) this.heldImg.setPosition(handX, this.held === 'cigarette' ? -15 : -9).setVisible(this.dir !== 'up');
+    if (this.heldImg) {
+      const bite = this.eating ? (1 - Math.cos(this.scene.time.now / 45)) / 2 : 0;
+      const x = Math.round(handX * (1 - bite * 0.75));
+      const y = this.held === 'cigarette' ? -15 : -9 - Math.round(bite * 7);
+      this.heldImg.setPosition(x, y).setVisible(this.dir !== 'up' || this.eating);
+    }
     if (this.smoke) {
       this.smoke.clear().setVisible(this.dir !== 'up');
       for (let i = 0; i < 3; i++) {

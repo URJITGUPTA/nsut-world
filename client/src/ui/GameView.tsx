@@ -1,3 +1,4 @@
+import { MAX_STAMINA } from '@nsut/shared';
 import { useEffect, useRef, useState } from 'react';
 import type Phaser from 'phaser';
 import { createGame } from '../game/createGame';
@@ -34,7 +35,7 @@ export function GameView() {
       window.removeEventListener('nsut:leave', leave);
       net.disconnect();
       game.destroy(true);
-      store.set({ chat: [], selfId: null, panel: null, escMenu: false, prompt: null, dots: [], campusPlayers: [], followedFlag: null, showtime: null, journal: null, trackedMission: 'showtime', nearby: [], event: null, trackedEvent: null, bigMap: false, chatFocused: false, driverVehicle: null, passenger: false });
+      store.set({ chat: [], selfId: null, panel: null, escMenu: false, prompt: null, dots: [], campusPlayers: [], followedFlag: null, showtime: null, journal: null, trackedMission: 'showtime', nearby: [], event: null, trackedEvent: null, bigMap: false, chatFocused: false, driverVehicle: null, passenger: false, stamina: MAX_STAMINA, foodName: null, eating: false });
     };
   }, []);
 

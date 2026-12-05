@@ -144,7 +144,7 @@ export class AnimalDirector {
         a.nextThink = now + 400 + Math.random() * 300;
         if (a.species === 'monkey' && a.mode !== 'flee' && now > a.cooldown) {
           // Snack thief: go for anyone holding food nearby.
-          const mark = this.nearestPlayer(a, 8 * TILE, (q) => !!q.held && q.held !== 'cigarette' && q.held !== 'book' && !q.vehicle);
+          const mark = this.nearestPlayer(a, 8 * TILE, (q) => !!q.held && q.held !== 'cigarette' && q.held !== 'book' && !q.vehicle && !q.finishEatingAt);
           if (mark) {
             if (mark.d < 14) this.steal(a, mark.q, now);
             else if (a.mode !== 'chase' || a.target !== mark.q.id || !a.path.length) {
@@ -242,8 +242,9 @@ export class AnimalDirector {
 
   private steal(a: Animal, victim: ServerPlayer, now: number) {
     const item = victim.held;
-    if (!item || item === 'cigarette' || item === 'book') return;
+    if (!item || victim.finishEatingAt || item === 'cigarette' || item === 'book') return;
     victim.held = null;
+    victim.heldFood = undefined;
     a.p.held = item;
     a.p.heldUntil = now + 15_000;
     a.cooldown = now + 75_000;
