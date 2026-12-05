@@ -10,7 +10,6 @@ import {
   getArea,
   hourAt,
   moveBody,
-  steerVelocity,
   type AreaMap,
   type BallState,
   type ChatMsg,
@@ -577,7 +576,11 @@ export class WorldScene extends Phaser.Scene {
     const tx = nx * top,
       ty = ny * top;
     if (def && def.accel > 0) {
-      this.vel = steerVelocity(this.vel, tx, ty, def.accel, dt);
+      const braking = tx * this.vel.x + ty * this.vel.y < 0 || (tx === 0 && ty === 0);
+      const k = 1 - Math.exp((-def.accel * (braking ? 1.8 : 1) * dt) / 1000);
+      this.vel.x += (tx - this.vel.x) * k;
+      this.vel.y += (ty - this.vel.y) * k;
+      if (Math.hypot(this.vel.x, this.vel.y) < 4 && len <= 0.15) this.vel = { x: 0, y: 0 };
     } else {
       this.vel = { x: tx, y: ty };
     }

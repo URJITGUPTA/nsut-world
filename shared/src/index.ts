@@ -6,7 +6,6 @@ export * from './world';
 export * from './protocol';
 export * from './collision';
 export * from './vehicles';
-export * from './roads';
 export * from './pathfind';
 export * from './maps/terrain';
 export * from './maps/types';

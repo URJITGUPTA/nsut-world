@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { TILE, doorRect, pitchPoint, type AreaMap, type FootballField, type MapObject } from '@nsut/shared';
-import { renderRoadCurves } from '../art/roads';
 import { BUILDING_TOP } from '../art/buildings';
 import { TILESET_KEY, buildTileData } from '../art/tiles';
 import { ensureBuildingTexture, ensurePropTexture } from '../textures';
@@ -50,13 +49,6 @@ export class AreaView {
     const layer = this.tilemap.createLayer(0, tiles, 0, 0)!;
     layer.setDepth(DEPTH_GROUND);
     this.objects.push(layer);
-    if (!map.indoor) {
-      renderRoadCurves(map, (x, y, canvas) => {
-        const key = `road-curves:${map.id}:${x}:${y}`;
-        if (!scene.textures.exists(key)) scene.textures.addCanvas(key, canvas);
-        this.objects.push(scene.add.image(x, y, key).setOrigin(0, 0).setDepth(DEPTH_GROUND + 1));
-      });
-    }
 
     const shadows = scene.add.graphics().setDepth(DEPTH_SHADOW);
     this.objects.push(shadows);
