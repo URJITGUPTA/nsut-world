@@ -13,6 +13,7 @@ export interface BusEvents {
   setWorld: { hour?: number; weather?: string };
   settings: void;
   voiceActivity: string;
+  joined: void;
   leave: void;
 }
 

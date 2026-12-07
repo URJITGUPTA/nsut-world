@@ -136,9 +136,13 @@ export class AnimalDirector {
     this.inst.say(a.p, pick(SOUNDS[a.species]), a.species);
   }
 
-  tick(dt: number, now: number) {
+  tick(dt: number, now: number, nearViewer: (p: ServerPlayer) => boolean = () => true) {
     for (const a of this.animals) {
       const p = a.p;
+      if (!nearViewer(p)) {
+        p.moving = p.running = false;
+        continue;
+      }
       // --- decisions (a few times a second)
       if (now > a.nextThink) {
         a.nextThink = now + 400 + Math.random() * 300;

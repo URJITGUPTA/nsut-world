@@ -1,5 +1,6 @@
 export * from './constants';
 export * from './stamina';
+export * from './voiceCodec';
 export * from './avatar';
 export * from './content';
 export * from './football';

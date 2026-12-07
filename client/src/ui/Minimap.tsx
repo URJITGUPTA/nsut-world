@@ -157,7 +157,11 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
   useEffect(() => {
     if (!big && (mobile || area !== 'campus')) return;
     let raf = 0;
-    const draw = () => {
+    let lastDraw = -Infinity;
+    const draw = (time: number) => {
+      raf = requestAnimationFrame(draw);
+      if (time - lastDraw < 100) return;
+      lastDraw = time;
       const c = ref.current;
       if (c) {
         const g = c.getContext('2d')!;
@@ -234,7 +238,6 @@ export function Minimap({ map, mobile, net }: { map: AreaMap; mobile: boolean; n
           g.fillText(focus.name, labelX, labelY);
         }
       }
-      raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);

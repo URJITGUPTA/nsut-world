@@ -463,7 +463,7 @@ export class NpcDirector {
   }
 
   /** Advance every NPC; called at the snapshot rate while real players are online. */
-  tick(dt: number, now: number) {
+  tick(dt: number, now: number, nearViewer: (p: ServerPlayer) => boolean = () => true) {
     this.greetDairyVisitors(now);
     this.tickCouple(now);
     this.tickChillPoint(now);
@@ -472,6 +472,10 @@ export class NpcDirector {
     this.tickRoutine(dt, now);
     for (const b of this.brains) {
       const p = b.p;
+      if (!nearViewer(p)) {
+        p.moving = false;
+        continue;
+      }
       // --- social: greet real players who come close
       if (now > b.nextLook) {
         b.nextLook = now + 1200 + Math.random() * 800;

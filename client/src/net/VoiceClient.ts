@@ -1,5 +1,6 @@
-import { VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE, type VoicePeer } from '@nsut/shared';
+import { encodeVoice, decodeVoice, VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE, type VoicePeer } from '@nsut/shared';
 import { bus } from '../state/bus';
+import { store } from '../state/store';
 import type { NetClient } from './NetClient';
 
 interface Playback {
@@ -21,10 +22,13 @@ export class VoiceClient {
   private transmitting = false;
   private generation = 0;
   private queuedFrames = 0;
+  private unsubscribeJoined: () => void;
 
   constructor(private net: NetClient, private onPeers: (peers: VoicePeer[]) => void) {
     net.socket.on('voicePeers', this.receivePeers);
     net.socket.on('voiceFrame', this.receiveFrame);
+    net.socket.on('disconnect', this.onDisconnect);
+    this.unsubscribeJoined = bus.on('joined', this.enableRelay);
   }
 
   async enable() {
@@ -61,25 +65,37 @@ export class VoiceClient {
       capture.port.onmessage = ({ data }) => {
         if (this.transmitting && data.generation === this.generation) this.sendFrame(data.pcm);
       };
-      this.net.socket.emit('voiceEnable', true, 'base64');
+      this.enableRelay();
     } catch (error) {
       this.dispose();
       throw error;
     }
   }
 
+  private enableRelay = () => {
+    if (this.capture && !this.disposed && store.get().connection === 'connected') {
+      this.net.socket.emit('voiceEnable', true, 'base64', 'mulaw');
+    }
+  };
+
+  private onDisconnect = () => {
+    this.queuedFrames = 0;
+    this.receivePeers([]);
+  };
+
   private sendFrame(pcm: ArrayBuffer) {
     const socket = this.net.socket;
     if (!socket.connected) return;
     const engine = socket.io.engine;
+    const compact = encodeVoice(new Int16Array(pcm));
     if (engine.transport.name !== 'polling') {
-      socket.volatile.emit('voiceFrame', pcm);
+      socket.volatile.emit('voiceFrame', compact.buffer);
     } else if (this.queuedFrames < 6) {
       if (!this.queuedFrames) engine.once('flush', () => { this.queuedFrames = 0; });
       this.queuedFrames++;
       // Encode each frame as one packet so its header and audio cannot
       // be split between separate HTTP requests.
-      socket.emit('voiceFrame', btoa(String.fromCharCode(...new Uint8Array(pcm))));
+      socket.emit('voiceFrame', btoa(String.fromCharCode(...compact)));
     }
   }
 
@@ -132,7 +148,7 @@ export class VoiceClient {
 
   private receiveFrame = (id: string, pcm: ArrayBuffer | Blob | string) => {
     if (pcm instanceof Blob) {
-      if (pcm.size === VOICE_FRAME_SAMPLES * 2) void pcm.arrayBuffer().then((data) => this.receiveFrame(id, data)).catch(() => {});
+      if (pcm.size === VOICE_FRAME_SAMPLES || pcm.size === VOICE_FRAME_SAMPLES * 2) void pcm.arrayBuffer().then((data) => this.receiveFrame(id, data)).catch(() => {});
       return;
     }
     const context = this.context;
@@ -148,7 +164,7 @@ export class VoiceClient {
         return;
       }
     }
-    if (!(pcm instanceof ArrayBuffer) || pcm.byteLength !== VOICE_FRAME_SAMPLES * 2) return;
+    if (!(pcm instanceof ArrayBuffer) || (pcm.byteLength !== VOICE_FRAME_SAMPLES && pcm.byteLength !== VOICE_FRAME_SAMPLES * 2)) return;
     const player = this.playback.get(id) ?? { next: 0, sources: new Set<AudioBufferSourceNode>() };
     const polling = this.net.socket.io.engine.transport.name === 'polling';
     const lead = polling ? 0.12 : 0.04;
@@ -156,7 +172,7 @@ export class VoiceClient {
     this.playback.set(id, player);
     const audio = context.createBuffer(1, VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE);
     const data = audio.getChannelData(0);
-    const samples = new Int16Array(pcm);
+    const samples = pcm.byteLength === VOICE_FRAME_SAMPLES ? decodeVoice(new Uint8Array(pcm)) : new Int16Array(pcm);
     let peak = 0;
     for (let i = 0; i < samples.length; i++) {
       data[i] = samples[i] / 32768;
@@ -199,6 +215,8 @@ export class VoiceClient {
     if (this.context) void this.context.close().catch(() => {});
     this.net.socket.off('voicePeers', this.receivePeers);
     this.net.socket.off('voiceFrame', this.receiveFrame);
+    this.net.socket.off('disconnect', this.onDisconnect);
+    this.unsubscribeJoined();
     if (this.net.socket.connected) this.net.socket.emit('voiceEnable', false);
   }
 }

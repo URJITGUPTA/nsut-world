@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import type { ClientToServer, JoinRequest, JoinResponse, SavedProgress, ServerToClient } from '@nsut/shared';
+import { bus } from '../state/bus';
 import { store, toast } from '../state/store';
 import { getJoinIdentity, mergeProgress, readProgress, remoteProgress } from './auth';
 
@@ -77,6 +78,7 @@ export class NetClient {
       store.set({ connection: 'connected', selfId: res.selfId!, instance: res.instance!, online: res.online ?? 1 });
       if (resumed) toast('Reconnected to campus.');
       this.onJoined?.(res, resumed);
+      bus.emit('joined');
     });
   }
 

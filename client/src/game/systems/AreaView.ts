@@ -188,12 +188,13 @@ export class AreaView {
     }
   }
 
-  updateOdor(time: number, reducedMotion: boolean) {
+  updateOdor(view: Phaser.Geom.Rectangle, time: number, reducedMotion: boolean) {
     if (!this.odor) return;
     this.odor.clear();
     for (const o of this.litterSources) {
       const x = (o.x + 0.5) * TILE;
       const y = (o.y + 0.35) * TILE;
+      if (x < view.x - 16 || x > view.right + 16 || y < view.y || y > view.bottom + 20) continue;
       for (let i = 0; i < 3; i++) {
         const age = ((time + o.y * 83 + i * 660) % 1980) / 1980;
         const lift = reducedMotion ? i * 5 + 3 : Math.round(age * 15);

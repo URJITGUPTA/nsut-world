@@ -227,16 +227,17 @@ io.on('connection', (socket) => {
 
   const voicePackets = new RateLimiter(5, 28);
   const voiceToggles = new RateLimiter(4, 2);
-  socket.on('voiceEnable', (enabled, format) => {
+  socket.on('voiceEnable', (enabled, format, codec) => {
     if (!ctx || ctx.player.socketId !== socket.id || typeof enabled !== 'boolean') return;
     if (enabled && !voiceToggles.take()) return;
     ctx.player.voiceEnabled = enabled;
     ctx.player.voiceFormat = format === 'base64' ? format : undefined;
+    ctx.player.voiceCodec = codec === 'mulaw' ? codec : undefined;
     ctx.player.voicePeerKey = undefined;
   });
   socket.on('voiceFrame', (pcm) => {
     if (!ctx || ctx.player.socketId !== socket.id || !voicePackets.take()) return;
-    const bytes = VOICE_FRAME_SAMPLES * 2;
+    const bytes = VOICE_FRAME_SAMPLES * (ctx.player.voiceCodec === 'mulaw' ? 1 : 2);
     const decoded = typeof pcm === 'string' && pcm.length === Math.ceil(bytes / 3) * 4 ? Buffer.from(pcm, 'base64') : pcm;
     if (!Buffer.isBuffer(decoded) || decoded.length !== bytes) return;
     ctx.inst.relayVoice(ctx.player, decoded);

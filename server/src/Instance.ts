@@ -9,6 +9,8 @@ import {
   COMPUTER_LINES,
   VEHICLES,
   VOICE_RANGE_TILES,
+  encodeVoice,
+  decodeVoice,
   PASSENGER_CAPACITY,
   passengerOffset,
   bodyBlocked,
@@ -80,6 +82,8 @@ type IO = Server<ClientToServer, ServerToClient>;
 type Sock = Socket<ClientToServer, ServerToClient>;
 const queuedVoiceFrames = new WeakMap<Sock, number>();
 const MAX_QUEUED_VOICE_FRAMES = 6;
+const NEARBY_ACTOR_RANGE = 72 * TILE;
+const DISTANT_ACTOR_UPDATE_MS = 1000;
 
 export interface ServerPlayer extends PlayerState {
   name: string;
@@ -100,6 +104,7 @@ export interface ServerPlayer extends PlayerState {
   userId: string | null;
   voiceEnabled?: boolean;
   voiceFormat?: 'base64';
+  voiceCodec?: 'mulaw';
   voicePeerKey?: string;
   /** Computer-controlled campus character. */
   npc: boolean;
@@ -176,6 +181,7 @@ export class Instance {
   private lastMapSentAt = 0;
   private snapshots = new Map<string, {
     fullAt: number;
+    distantAt: number;
     players: Map<string, string>;
     vehicles: Map<string, string>;
     ball: string;
@@ -985,17 +991,32 @@ export class Instance {
     );
   }
 
-  relayVoice(p: ServerPlayer, pcm: ArrayBuffer) {
+  relayVoice(p: ServerPlayer, frame: Buffer) {
     if (!p.voiceEnabled) return;
-    let encoded: string | undefined;
+    let compact = p.voiceCodec === 'mulaw' ? frame : undefined;
+    let pcm = p.voiceCodec === 'mulaw' ? undefined : frame;
+    let compactText: string | undefined;
+    let pcmText: string | undefined;
     for (const peer of this.voicePeers(p)) {
       const socket = this.io.sockets.sockets.get(peer.socketId!);
       if (!socket) continue;
-      const payload = peer.voiceFormat === 'base64' ? (encoded ??= Buffer.from(pcm).toString('base64')) : pcm;
       // An HTTP poll can deliver several frames together. Let the next
       // transport flush carry a small burst without buffering stale speech.
       const queued = queuedVoiceFrames.get(socket) ?? 0;
       if (queued >= MAX_QUEUED_VOICE_FRAMES) continue;
+      let payload: Buffer | string;
+      if (peer.voiceCodec === 'mulaw') {
+        if (!compact && pcm) {
+          const samples = new Int16Array(pcm.length / 2);
+          for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2);
+          compact = Buffer.from(encodeVoice(samples));
+        }
+        if (!compact) continue;
+        payload = peer.voiceFormat === 'base64' ? (compactText ??= compact.toString('base64')) : compact;
+      } else {
+        pcm ??= Buffer.from(decodeVoice(compact!).buffer);
+        payload = peer.voiceFormat === 'base64' ? (pcmText ??= pcm.toString('base64')) : pcm;
+      }
       if (!queued) socket.conn.once('flush', () => queuedVoiceFrames.delete(socket));
       queuedVoiceFrames.set(socket, queued + 1);
       socket.emit('voiceFrame', p.id, payload);
@@ -1019,13 +1040,21 @@ export class Instance {
     const dt = Math.min(250, now - this.lastTick);
     this.lastTick = now;
     if (this.event && now >= this.event.endsAt) this.endEvent();
-    if (!this.event && now > this.nextEventAt && this.activeCount > 0) this.rollEvent();
+    const viewers = new Map<string, ServerPlayer[]>();
+    for (const p of this.players.values()) {
+      if (p.npc || !p.socketId || p.disconnectedAt) continue;
+      const group = viewers.get(p.area);
+      if (group) group.push(p);
+      else viewers.set(p.area, [p]);
+    }
+    const nearViewer = (p: ServerPlayer) => viewers.get(p.area)?.some((viewer) =>
+      Math.abs(p.x - viewer.x) <= NEARBY_ACTOR_RANGE && Math.abs(p.y - viewer.y) <= NEARBY_ACTOR_RANGE) ?? false;
+    if (!this.event && now > this.nextEventAt && viewers.size) this.rollEvent();
 
-    // NPCs only think while real people are around to see them.
-    if (this.activeCount > 0) {
-      this.npcs.tick(dt, now);
+    if (viewers.size) {
+      this.npcs.tick(dt, now, nearViewer);
       this.eventDirector.tick(dt, now);
-      this.animals.tick(dt, now);
+      if (viewers.has('campus')) this.animals.tick(dt, now, nearViewer);
       this.kalki.tick(dt, now);
     }
     // Expire held items
@@ -1051,15 +1080,14 @@ export class Instance {
     }
 
     // Skip areas without listeners and keep one delta baseline per area.
-    const viewers = new Map<string, boolean>();
-    for (const p of this.players.values()) {
-      if (!p.socketId || p.npc || p.disconnectedAt) continue;
-      viewers.set(p.area, viewers.get(p.area) !== false && p.snapshotDeltas === true);
-    }
     for (const area of this.snapshots.keys()) if (!viewers.has(area)) this.snapshots.delete(area);
     const byArea = new Map<string, PlayerState[]>();
     for (const p of this.players.values()) {
       if (p.disconnectedAt || !viewers.has(p.area)) continue;
+      const last = this.snapshots.get(p.area);
+      // Send distant NPCs in a slower rollup. Human movement and nearby NPCs keep the regular cadence.
+      if (p.npc && p.area === 'campus' && last && now - last.fullAt < 5000 &&
+        now - last.distantAt < DISTANT_ACTOR_UPDATE_MS && !nearViewer(p)) continue;
       const list = byArea.get(p.area) ?? [];
       list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held,
         stamina: p.npc ? undefined : Math.ceil(p.stamina ?? MAX_STAMINA),
@@ -1077,17 +1105,25 @@ export class Instance {
       const ball = area === 'campus' ? this.ball : null;
       const score = area === 'campus' ? this.score : undefined;
       const last = this.snapshots.get(area);
-      const full = !viewers.get(area) || !last || now - last.fullAt >= 5000;
+      const deltas = viewers.get(area)!.every((player) => player.snapshotDeltas === true);
+      const full = !deltas || !last || now - last.fullAt >= 5000;
+      const distantAt = full || now - last!.distantAt >= DISTANT_ACTOR_UPDATE_MS ? now : last!.distantAt;
       const packet: Snapshot = { t: now, area, players, vehicles, ball, score };
-      if (viewers.get(area)) {
-        const playerState = new Map(players.map((p) => [p.id, JSON.stringify(p)]));
+      if (deltas) {
+        const playerState = !full && last ? last.players : new Map<string, string>();
+        const changedPlayers = players.filter((p) => {
+          const state = JSON.stringify(p);
+          if (!full && playerState.get(p.id) === state) return false;
+          playerState.set(p.id, state);
+          return true;
+        });
         const vehicleState = new Map(vehicles.map((v) => [v.id, JSON.stringify(v)]));
         const ballState = JSON.stringify(ball);
         const scoreState = JSON.stringify(score ?? null);
-        this.snapshots.set(area, { fullAt: full ? now : last!.fullAt, players: playerState, vehicles: vehicleState, ball: ballState, score: scoreState });
+        this.snapshots.set(area, { fullAt: full ? now : last!.fullAt, distantAt, players: playerState, vehicles: vehicleState, ball: ballState, score: scoreState });
         if (!full && last) {
           packet.delta = true;
-          packet.players = players.filter((p) => playerState.get(p.id) !== last.players.get(p.id));
+          packet.players = changedPlayers;
           packet.vehicles = vehicles.filter((v) => vehicleState.get(v.id) !== last.vehicles.get(v.id));
           if (ballState === last.ball) packet.ball = null;
           if (scoreState === last.score) packet.score = undefined;

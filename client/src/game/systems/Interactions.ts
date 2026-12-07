@@ -13,6 +13,8 @@ export interface Target {
 }
 
 /** Prompt label per interaction kind — the reusable part of each interaction. */
+const INTERACTION_CELL = 8 * TILE;
+
 const LABELS: Record<string, (o: MapObject) => string> = {
   door: (o) => `Enter ${o.name}`,
   exit: (o) => o.name ?? 'Exit to campus',
@@ -38,6 +40,7 @@ export class Interactions {
   private prompt: Phaser.GameObjects.Container;
   private text: Phaser.GameObjects.Text;
   private bg: Phaser.GameObjects.Graphics;
+  private objectCells = new WeakMap<AreaMap, Map<string, MapObject[]>>();
   current: Target | null = null;
 
   constructor(private scene: Phaser.Scene) {
@@ -45,6 +48,31 @@ export class Interactions {
     this.text = scene.add.text(14, 0, '', { fontFamily: 'Silkscreen, monospace', fontSize: '8px', color: '#fbf6e8', resolution: 1 }).setOrigin(0, 0.5);
     this.bg = scene.add.graphics();
     this.prompt = scene.add.container(0, 0, [this.bg, key, this.text]).setDepth(DEPTH_OVERHEAD + 6000).setVisible(false);
+  }
+
+  private objectsNear(map: AreaMap, px: number, py: number) {
+    let cells = this.objectCells.get(map);
+    if (!cells) {
+      cells = new Map();
+      for (const obj of map.objects) {
+        if (!obj.interact) continue;
+        // Index the same generous bounds as the interaction check below.
+        const cx = (obj.x + obj.w / 2) * TILE;
+        const cy = (obj.y + obj.h / 2) * TILE;
+        const rx = obj.w * TILE + 40;
+        const ry = obj.h * TILE + 40;
+        for (let x = Math.floor((cx - rx) / INTERACTION_CELL); x <= Math.floor((cx + rx) / INTERACTION_CELL); x++) {
+          for (let y = Math.floor((cy - ry) / INTERACTION_CELL); y <= Math.floor((cy + ry) / INTERACTION_CELL); y++) {
+            const key = `${x},${y}`;
+            const group = cells.get(key);
+            if (group) group.push(obj);
+            else cells.set(key, [obj]);
+          }
+        }
+      }
+      this.objectCells.set(map, cells);
+    }
+    return cells.get(`${Math.floor(px / INTERACTION_CELL)},${Math.floor(py / INTERACTION_CELL)}`) ?? [];
   }
 
   find(map: AreaMap, px: number, py: number, opts: { sitting: boolean; riding: string | null; passenger?: boolean; vehicles: VehicleState[]; driverName?: (id: string) => string | undefined; ball: BallState | null; npcs?: { id: string; name: string; x: number; y: number }[]; animals?: { id: string; x: number; y: number; species: string }[] }): Target | null {
@@ -64,7 +92,7 @@ export class Interactions {
       }
     };
 
-    for (const o of map.objects) {
+    for (const o of this.objectsNear(map, px, py)) {
       if (!o.interact) continue;
       // Quick reject
       if (Math.abs((o.x + o.w / 2) * TILE - px) > o.w * TILE + 40 || Math.abs((o.y + o.h / 2) * TILE - py) > o.h * TILE + 40) continue;
@@ -83,6 +111,7 @@ export class Interactions {
       if (v.rider && (v.moving || !v.passengers?.includes(null))) continue;
       const b = vehicleBox(v.kind, v.dir);
       const d = v.kind === 'car' ? distToObject({ x: (v.x - b.w / 2) / TILE, y: (v.y - b.h) / TILE, w: b.w / TILE, h: b.h / TILE }, px, py) : Math.hypot(v.x - px, v.y - py) - 4;
+      if (d >= bestD) continue;
       const driver = v.rider ? opts.driverName?.(v.rider) : undefined;
       const label = v.rider
         ? `${driver ? `Ride with ${driver}` : 'Ride along'}  ·  ${1 + v.passengers!.filter(Boolean).length}/${1 + v.passengers!.length} seats`

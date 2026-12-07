@@ -44,6 +44,8 @@ export function ambient(hour: number) {
 export class Lighting {
   private rt: Phaser.GameObjects.RenderTexture;
   private flash: Phaser.GameObjects.Rectangle;
+  private glowArea?: AreaView;
+  private glowLevel = -1;
   nightness = 0;
 
   constructor(private scene: Phaser.Scene) {
@@ -69,9 +71,13 @@ export class Lighting {
     const nightA = indoor ? amb.a * 0.15 : amb.a;
     this.nightness = Phaser.Math.Clamp((amb.a - 0.12) / 0.42, 0, 1);
 
-    const glowA = indoor ? 0 : this.nightness;
-    for (const g of area.glows) g.setAlpha(glowA * 0.9);
-    for (const win of area.windows) win.img.setAlpha(indoor ? 0 : this.nightness * 0.85);
+    const glowLevel = indoor ? 0 : Math.round(this.nightness * 100) / 100;
+    if (this.glowArea !== area || this.glowLevel !== glowLevel) {
+      this.glowArea = area;
+      this.glowLevel = glowLevel;
+      for (const g of area.glows) g.setAlpha(glowLevel * 0.9);
+      for (const win of area.windows) win.img.setAlpha(glowLevel * 0.85);
+    }
 
     if (nightA + dim < 0.015) {
       this.rt.setVisible(false);

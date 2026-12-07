@@ -740,7 +740,7 @@ export class WorldScene extends Phaser.Scene {
     this.rig.follow(this.me.x + this.vel.x * 0.35, this.me.y + this.vel.y * 0.3, dt);
     const hour = this.world ? hourAt(this.world, Date.now()) : 12;
     const weather = this.world?.weather ?? 'sunny';
-    this.view.updateOdor(time, st.settings.reducedMotion);
+    this.view.updateOdor(this.rig.view, time, st.settings.reducedMotion);
     this.weather.update(this.rig.view, weather, this.map.indoor, dt, time);
     this.lighting.update(this.rig.view, this.view, hour, weather, this.headlights());
     this.audio.ambience(hour, weather, this.map.indoor, time);
@@ -770,9 +770,11 @@ export class WorldScene extends Phaser.Scene {
       y = a.y;
     }
     const latest = b[b.length - 1];
-    // Large jumps (seat / teleport) snap instead of sliding.
-    if (Math.hypot(r.char.x - x, r.char.y - y) > 64) r.char.setPosition(x, y);
-    else r.char.setPosition(x, y);
+    r.char.setPosition(x, y);
+    const view = this.rig.view;
+    const visible = x >= view.x - 160 && x <= view.right + 160 && y >= view.y - 160 && y <= view.bottom + 160;
+    if (r.char.root.visible !== visible) r.char.root.setVisible(visible);
+    if (!visible) return;
     const src = n && renderAt >= a.at ? n : a;
     r.char.seatDepthBoost = src.seat && src.dir === 'down' ? 6 : 0;
     const ride = this.vehicleInfo(src.vehicle);
@@ -782,7 +784,6 @@ export class WorldScene extends Phaser.Scene {
     r.char.consuming = !!(latest.consuming ?? latest.eating);
     r.char.setRunning(!!latest.running && latest.moving);
     if (r.char.species) r.char.setPose(latest.pose ?? null);
-    if (!r.char.root.visible) r.char.root.setVisible(true);
     r.char.sync();
   }
 

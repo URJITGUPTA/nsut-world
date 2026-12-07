@@ -251,7 +251,7 @@ export type NpcAnswer = { ok: true; text: string; source: 'ai' | 'guide' } | { o
 
 export interface ClientToServer {
   askNpc: (id: string, question: string, ack: (res: NpcAnswer) => void) => void;
-  voiceEnable: (enabled: boolean, format?: 'base64') => void;
+  voiceEnable: (enabled: boolean, format?: 'base64', codec?: 'mulaw') => void;
   voiceFrame: (pcm: ArrayBuffer | string) => void;
   join: (req: JoinRequest, ack: (res: JoinResponse) => void) => void;
   move: (m: MoveMsg) => void;
