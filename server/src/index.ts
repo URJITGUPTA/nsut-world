@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createGzip } from 'node:zlib';
 import { networkInterfaces } from 'node:os';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,12 +75,38 @@ const http = createServer((req, res) => {
     }
     file = join(DIST, 'index.html');
   }
-  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
-  createReadStream(file).pipe(res);
+  const extension = extname(file);
+  const stat = statSync(file);
+  const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+  const compressible = ['.html', '.js', '.css', '.webmanifest', '.svg', '.json'].includes(extension);
+  const gzip = compressible && String(req.headers['accept-encoding'] ?? '').split(',').some((entry) =>
+    /^gzip(?:\s*;\s*q=(?:1(?:\.0*)?|0\.\d*[1-9]\d*))?$/i.test(entry.trim()));
+  const headers: Record<string, string> = {
+    'Content-Type': MIME[extension] ?? 'application/octet-stream',
+    'Cache-Control': /^\/assets\/index-[\w-]+\.(js|css)$/.test(url.pathname)
+      ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ETag: etag,
+  };
+  if (compressible) headers.Vary = 'Accept-Encoding';
+  if ((req.method === 'GET' || req.method === 'HEAD') &&
+    req.headers['if-none-match']?.split(',').some((tag) => tag.trim() === etag || tag.trim() === '*')) {
+    res.writeHead(304, headers).end();
+    return;
+  }
+  if (gzip) headers['Content-Encoding'] = 'gzip';
+  else headers['Content-Length'] = String(stat.size);
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') return void res.end();
+  const stream = createReadStream(file);
+  stream.on('error', () => res.destroy());
+  if (gzip) stream.pipe(createGzip()).pipe(res);
+  else stream.pipe(res);
 });
 
 const io = new Server<ClientToServer, ServerToClient>(http, {
   cors: DEV ? { origin: true } : undefined,
+  perMessageDeflate: { threshold: 256 },
+  httpCompression: { threshold: 256 },
   pingInterval: 10_000,
   pingTimeout: 8_000,
   maxHttpBufferSize: 16_000,
@@ -128,6 +155,7 @@ io.on('connection', (socket) => {
       const p = prev.player;
       if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
       p.avatar = sanitizeAvatar(req.avatar);
+      p.snapshotDeltas = req?.snapshotDeltas === true;
       prev.inst.attach(p, socket);
       prev.inst.broadcastOnline();
       console.log(`[join] ${p.name} resumed in ${prev.inst.id}/${p.area}`);
@@ -156,6 +184,7 @@ io.on('connection', (socket) => {
         disconnectedAt: null,
         userId,
         npc: false,
+        snapshotDeltas: req?.snapshotDeltas === true,
         limits: {
           chat: new RateLimiter(5, 1.2),
           emote: new RateLimiter(4, 2),

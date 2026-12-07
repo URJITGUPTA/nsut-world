@@ -61,6 +61,7 @@ import {
   type PlayerInfo,
   type PlayerState,
   type ServerToClient,
+  type Snapshot,
   type Weather,
   type Species,
   type WorldState,
@@ -90,6 +91,7 @@ export interface ServerPlayer extends PlayerState {
   /** Remaining movement distance allowance (px). */
   moveBudget: number;
   heldUntil: number;
+  snapshotDeltas?: boolean;
   heldConsumable?: Consumable;
   lastPhysicalMoveAt?: number;
   finishConsumingAt?: number;
@@ -170,6 +172,15 @@ export class Instance {
   readonly animals: AnimalDirector;
   readonly kalki: Kalki;
   private lastTick = Date.now();
+  private lastMapPayload = '';
+  private lastMapSentAt = 0;
+  private snapshots = new Map<string, {
+    fullAt: number;
+    players: Map<string, string>;
+    vehicles: Map<string, string>;
+    ball: string;
+    score: string;
+  }>();
 
   /** Create an NPC entry in the player table (no socket, never times out). */
   createNpc(name: string, avatar: AvatarConfig, area: string, x: number, y: number, species?: Species, variant?: number): ServerPlayer {
@@ -228,6 +239,11 @@ export class Instance {
         atMeetup: destination ? p.area === destination.area && Math.hypot(p.x - destination.localX, p.y - destination.localY) <= 2 * TILE : undefined,
       });
     }
+    const payload = JSON.stringify(players);
+    const now = Date.now();
+    if (payload === this.lastMapPayload && now - this.lastMapSentAt < 5000) return;
+    this.lastMapPayload = payload;
+    this.lastMapSentAt = now;
     this.io.to(this.mapRoom).volatile.emit('campusPlayers', players);
   }
 
@@ -268,6 +284,8 @@ export class Instance {
     p.socketId = socket.id;
     p.disconnectedAt = null;
     socket.join([this.mapRoom, this.room(p.area)]);
+    this.snapshots.delete(p.area);
+    this.lastMapPayload = '';
     socket.to(this.room(p.area)).emit('roster', { add: [this.info(p)] });
   }
 
@@ -409,6 +427,7 @@ export class Instance {
     p.moving = false;
     p.lastMoveAt = Date.now();
     socket.join(this.room(p.area));
+    this.snapshots.delete(p.area);
     socket.to(this.room(p.area)).emit('roster', { add: [this.info(p)] });
     return { ok: true, area: p.area, x: p.x, y: p.y, dir: p.dir, roster: this.rosterFor(p.area).filter((r) => r.id !== p.id) };
   }
@@ -1027,14 +1046,20 @@ export class Instance {
     this.updateVoicePeers();
 
     if (now >= this.nextMapUpdate) {
-      this.nextMapUpdate = now + 500;
+      this.nextMapUpdate = now + 1000;
       this.broadcastMap();
     }
 
-    // Per-area snapshots
+    // Skip areas without listeners and keep one delta baseline per area.
+    const viewers = new Map<string, boolean>();
+    for (const p of this.players.values()) {
+      if (!p.socketId || p.npc || p.disconnectedAt) continue;
+      viewers.set(p.area, viewers.get(p.area) !== false && p.snapshotDeltas === true);
+    }
+    for (const area of this.snapshots.keys()) if (!viewers.has(area)) this.snapshots.delete(area);
     const byArea = new Map<string, PlayerState[]>();
     for (const p of this.players.values()) {
-      if (p.disconnectedAt) continue;
+      if (p.disconnectedAt || !viewers.has(p.area)) continue;
       const list = byArea.get(p.area) ?? [];
       list.push({ id: p.id, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, dir: p.dir, moving: p.moving, seat: p.seat, vehicle: p.vehicle, passengerSeat: p.passengerSeat, held: p.held,
         stamina: p.npc ? undefined : Math.ceil(p.stamina ?? MAX_STAMINA),
@@ -1045,13 +1070,33 @@ export class Instance {
       byArea.set(p.area, list);
     }
     for (const [area, players] of byArea) {
-      this.io.to(this.room(area)).emit('snapshot', {
-        t: now,
-        players,
-        vehicles: area === 'campus' ? this.vehicles.map((v) => ({ id: v.id, kind: v.kind, style: v.style, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10, rider: v.rider, dir: v.dir, passengers: v.passengers, moving: this.isVehicleMoving(v) })) : [],
-        ball: area === 'campus' ? this.ball : null,
-        score: area === 'campus' ? this.score : undefined,
-      });
+      const vehicles = area === 'campus' ? this.vehicles.map((v) => ({
+        id: v.id, kind: v.kind, style: v.style, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10,
+        rider: v.rider, dir: v.dir, passengers: v.passengers, moving: this.isVehicleMoving(v),
+      })) : [];
+      const ball = area === 'campus' ? this.ball : null;
+      const score = area === 'campus' ? this.score : undefined;
+      const last = this.snapshots.get(area);
+      const full = !viewers.get(area) || !last || now - last.fullAt >= 5000;
+      const packet: Snapshot = { t: now, area, players, vehicles, ball, score };
+      if (viewers.get(area)) {
+        const playerState = new Map(players.map((p) => [p.id, JSON.stringify(p)]));
+        const vehicleState = new Map(vehicles.map((v) => [v.id, JSON.stringify(v)]));
+        const ballState = JSON.stringify(ball);
+        const scoreState = JSON.stringify(score ?? null);
+        this.snapshots.set(area, { fullAt: full ? now : last!.fullAt, players: playerState, vehicles: vehicleState, ball: ballState, score: scoreState });
+        if (!full && last) {
+          packet.delta = true;
+          packet.players = players.filter((p) => playerState.get(p.id) !== last.players.get(p.id));
+          packet.vehicles = vehicles.filter((v) => vehicleState.get(v.id) !== last.vehicles.get(v.id));
+          if (ballState === last.ball) packet.ball = null;
+          if (scoreState === last.score) packet.score = undefined;
+          if (!packet.players.length && !packet.vehicles.length && !packet.ball && !packet.score) continue;
+        }
+      } else {
+        this.snapshots.delete(area);
+      }
+      this.io.to(this.room(area)).emit('snapshot', packet);
     }
   }
 }

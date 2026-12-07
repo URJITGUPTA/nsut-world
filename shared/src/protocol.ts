@@ -63,6 +63,9 @@ export interface BallState {
 }
 
 export interface Snapshot {
+  /** A delta contains only changed players, vehicles and ball state. */
+  delta?: true;
+  area?: string;
   t: number;
   players: PlayerState[];
   vehicles: VehicleState[];
@@ -121,6 +124,7 @@ export interface Notice {
 }
 
 export interface JoinRequest {
+  snapshotDeltas?: boolean;
   name: string;
   avatar: AvatarConfig;
   /** Session token from a previous connection, for reconnection. */

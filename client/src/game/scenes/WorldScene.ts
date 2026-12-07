@@ -246,6 +246,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onSnapshot(snap: Snapshot) {
+    if (snap.area && snap.area !== this.map?.id) return;
     const score = store.get().score;
     if (snap.score && (score[0] !== snap.score[0] || score[1] !== snap.score[1])) store.set({ score: snap.score });
     const now = performance.now();
@@ -257,15 +258,28 @@ export class WorldScene extends Phaser.Scene {
       }
       const r = this.remotes.get(p.id);
       if (!r) continue;
+      const previous = r.buf.at(-1);
+      if (previous && now - previous.at > 300) r.buf = [{ ...previous, at: now - 80 }];
       r.buf.push({ ...p, at: now });
       if (r.buf.length > 30) r.buf.shift();
     }
     // Keep our own vehicle where we predict it, take everything else from the server.
     const mine = this.passengerSeat === undefined ? this.riding : null;
-    this.vehicles = snap.vehicles.map((v) => (v.id === mine && this.me ? { ...v, x: this.me.x, y: this.me.y, dir: this.me.dir } : v));
-    this.syncVehicles();
+    if (!snap.delta || snap.vehicles.length) {
+      const incoming = snap.vehicles.map((v) => (v.id === mine && this.me ? { ...v, x: this.me.x, y: this.me.y, dir: this.me.dir } : v));
+      if (snap.delta) {
+        const vehicles = new Map(this.vehicles.map((v) => [v.id, v]));
+        for (const vehicle of incoming) vehicles.set(vehicle.id, vehicle);
+        this.vehicles = [...vehicles.values()];
+      } else {
+        this.vehicles = incoming;
+      }
+      this.syncVehicles();
+    }
     if (snap.ball) {
-      this.ballPrev = this.ballNext ?? { x: snap.ball.x, y: snap.ball.y, at: now - 80 };
+      const previous = this.ballNext;
+      this.ballPrev = previous && now - previous.at < 300 ? previous
+        : { x: previous?.x ?? snap.ball.x, y: previous?.y ?? snap.ball.y, at: now - 80 };
       this.ballNext = { x: snap.ball.x, y: snap.ball.y, at: now };
       this.ball = snap.ball;
     }

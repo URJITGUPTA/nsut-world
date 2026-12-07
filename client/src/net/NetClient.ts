@@ -60,7 +60,7 @@ export class NetClient {
     const local = this.loadProgress();
     const remote = profileId ? await remoteProgress(profileId).catch(() => undefined) : undefined;
     const progress = local ? mergeProgress(local, remote) : remote;
-    const req: JoinRequest = { name: profile.name, avatar: profile.avatar, token, accessToken, campus, progress };
+    const req: JoinRequest = { name: profile.name, avatar: profile.avatar, token, accessToken, campus, progress, snapshotDeltas: true };
     this.socket.timeout(8000).emit('join', req, (err: Error | null, res: JoinResponse) => {
       if (err || !res?.ok) {
         store.set({ connection: 'error', connError: res?.error ?? 'The server did not respond.' });
