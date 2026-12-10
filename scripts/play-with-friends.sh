@@ -80,13 +80,13 @@ fi
 
 game="$cache/game-$game_revision"
 if [[ ! -f "$game/client/dist/index.html" ]]; then
-  printf 'Preparing the latest NSUT World build for this launcher…\n'
+  printf 'Preparing the optimized NSUT World build…\n'
   download "https://codeload.github.com/URJITGUPTA/nsut-world/tar.gz/$game_revision" "$scratch/game.tgz"
   mkdir "$scratch/game"
   tar -xzf "$scratch/game.tgz" -C "$scratch/game" --strip-components=1
   (
     cd "$scratch/game"
-    npm ci --include=dev --no-audit --no-fund
+    npm ci --include=dev --no-audit --no-fund --cache "$cache/npm"
     npm run build
   )
   mv "$scratch/game" "$game"
