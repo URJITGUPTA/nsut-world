@@ -34,6 +34,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const DEV = process.env.NODE_ENV !== 'production';
 // In development use GAME_PORT (PORT is often claimed by tooling); in production honour PORT for hosts.
 const PORT = Number((DEV ? process.env.GAME_PORT : process.env.PORT) ?? 3001);
+const LISTEN_HOST = process.env.NSUT_LISTEN_HOST;
 const DIST = resolve(here, '../../client/dist');
 
 // ------------------------------------------------------------------ HTTP (static + health)
@@ -401,4 +402,6 @@ setInterval(() => {
 }, 1000 / BALL_HZ);
 
 pickInstance();
-http.listen(PORT, () => console.log(`NSUT World server on :${PORT}  (auth: ${authMode}${DEV ? ', dev' : ''})`));
+const listening = () => console.log(`NSUT World server on ${LISTEN_HOST ?? ''}:${PORT} (auth: ${authMode}${DEV ? ', dev' : ''})`);
+if (LISTEN_HOST) http.listen(PORT, LISTEN_HOST, listening);
+else http.listen(PORT, listening);
